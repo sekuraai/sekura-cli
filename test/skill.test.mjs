@@ -1,12 +1,13 @@
 // The skill against the server's real tool list: every tool it names exists,
-// every tool is named, the pairs are written as pairs, and nothing offers a
-// free scan. The last test asks a live server (SEKURA_TOOLS_LIST_URL, with a
-// read write key in SEKURA_API_KEY) and is skipped without one, so a tool
-// renamed on the server fails here rather than in a user's first scan.
+// every tool is named, the pairs are written as pairs, nothing offers a free
+// scan, and nothing names a retired plan or price. The last test asks a live
+// server (SEKURA_TOOLS_LIST_URL, with a read write key in SEKURA_API_KEY) and
+// is skipped without one, so a tool renamed on the server fails here rather
+// than in a user's first scan.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { TOOL_NAMES, QUOTE_CONFIRM, PREVIEW_ACT } from './tools.mjs'
 
 const SKILL = readFileSync(new URL('../skills/sekura/SKILL.md', import.meta.url), 'utf8')
@@ -34,9 +35,9 @@ test('the skill writes each quote and preview with its confirm', () => {
   for (const [a, b] of [...QUOTE_CONFIRM, ...PREVIEW_ACT]) assert.ok(SKILL.includes(`\`${a}\` → \`${b}\``), `${a} → ${b}`)
 })
 
-test('/sekura scan and always quote first; cancel previews', () => {
+test('/sekura scan and monthly quote first; cancel previews', () => {
   assert.match(SKILL, /`scan <owner\/repo>`: `quoteScan`/)
-  assert.match(SKILL, /`always <owner\/repo>`: `quoteAlways`/)
+  assert.match(SKILL, /`monthly <owner\/repo>` \(or `always <owner\/repo>`, its older name\):\s+`quoteAlways`/)
   assert.match(SKILL, /`cancel <scan>`: `previewCancelScan`/)
   assert.match(SKILL, /`previewCancelPlan` with that repository/)
   assert.match(SKILL, /`schedule <owner\/repo>`: `updateSchedule`/)
@@ -49,10 +50,29 @@ test('startScan is told to carry the disclosureVersion and amountCents the quote
 })
 
 test('neither the skill nor the README mentions a free scan, except to rule it out', () => {
-  assert.ok(SKILL.includes('Through this connection a scan is Sekura Once at the quoted price. Do not mention or offer any free scan.'))
+  assert.ok(SKILL.includes('Through this connection a scan is a one-time scan at the quoted price. Do not mention or offer any free scan.'))
   const rest = SKILL.replace('Do not mention or offer any free scan.', '')
   assert.doesNotMatch(rest, /free (first )?scan/i)
   assert.doesNotMatch(README, /free (first )?scan/i)
+})
+
+// The plans were renamed on 26 November 2026 (Weekly $10 a month, More
+// frequently $25 a month, a one-time scan $10). Until 27 November 2026 the
+// skill, the README and the pay command still named "Sekura Always" and
+// "Sekura Once" and charged "$199" in their examples, and nothing failed. The
+// tier ids ('always', 'pro', 'once') and the tool names (quoteAlways) are the
+// server's contract and stay, so this matches names and prices, not ids, and
+// is case-sensitive: "Sign in to Sekura once you have reviewed the plan" in
+// init is not the retired plan. A `daily` in backticks is the schedule kind
+// the skill passes for More frequently, not a word shown to the user.
+const RETIRED = /Sekura Always|Sekura Once|Scan Once|ScanPlus|ScanPro|LiveScan|MasterScan|Always plan|\$9\.99|\$20(?![0-9])|\$199|\$200|\$300|\$1,500|[Ff]ree trial|\b[Dd]aily\b(?!`)/
+
+test('nothing the CLI ships names a retired plan or price', () => {
+  const dist = new URL('../dist/', import.meta.url)
+  const shipped = readdirSync(dist, { recursive: true }).filter((f) => String(f).endsWith('.js'))
+    .map((f) => [`dist/${f}`, readFileSync(new URL(String(f), dist), 'utf8')])
+  assert.ok(shipped.length > 5)
+  for (const [name, text] of [['SKILL.md', SKILL], ['README.md', README], ...shipped]) assert.doesNotMatch(text, RETIRED, name)
 })
 
 const URL_ = process.env.SEKURA_TOOLS_LIST_URL?.trim()

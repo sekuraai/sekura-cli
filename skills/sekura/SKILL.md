@@ -1,7 +1,7 @@
 ---
 name: sekura
-description: Use when the user wants a GitHub repository scanned for vulnerabilities, wants to read scan findings or a report, or wants to put a repository on a recurring Sekura scan. Covers the sekura MCP tools and the rule that every scan and plan is quoted first and started only after the user agrees.
-argument-hint: "[help | repos | scan <owner/repo> | scans | scan-status <scan> | findings <scan> | report <scan> | cancel <scan|owner/repo> | always <owner/repo> | schedule <owner/repo> | plans | billing]"
+description: Use when the user wants a GitHub repository scanned for vulnerabilities, wants to read scan findings or a report, or wants to put a repository on a monthly plan. Covers the sekura MCP tools and the rule that every scan and plan is quoted first and started only after the user agrees.
+argument-hint: "[help | repos | scan <owner/repo> | scans | scan-status <scan> | findings <scan> | report <scan> | cancel <scan|owner/repo> | monthly <owner/repo> | schedule <owner/repo> | plans | billing]"
 ---
 
 # Sekura
@@ -25,18 +25,21 @@ the first word:
   anything the account still needs on sekura.ai, and the repositories Sekura can
   scan, then end with "Type `/sekura help` for commands."
 - `repos`: `listRepositories`.
-- `scan <owner/repo>`: `quoteScan` for that repository, then the two-step rule below.
+- `scan <owner/repo>`: `quoteScan` for that repository (a one-time scan), then the two-step rule below.
 - `scans`: `listScans`.
 - `scan-status <scan>`: `getScan`. `findings <scan>`: `getScanFindings`.
 - `report <scan>`: `getReportLink`.
 - `cancel <scan>`: `previewCancelScan` with that scan id. `cancel <owner/repo>`:
   `previewCancelPlan` with that repository. An argument with a `/` in it is a
   repository; anything else is a scan id. Then the two-step rule below.
-- `always <owner/repo>`: `quoteAlways` for that repository, then the two-step rule.
-  It needs a schedule; if the user gave none, ask when it should run (daily,
-  weekly on a weekday, or monthly on the Nth weekday, at what time, in which time
-  zone) before quoting. The plan (`tier`) is `always` unless the user asks for
-  `plus` or `pro`.
+- `monthly <owner/repo>` (or `always <owner/repo>`, its older name):
+  `quoteAlways` for that repository, then the two-step rule. There are two
+  monthly plans: Weekly (`tier` `always`, the default) and More frequently
+  (`tier` `pro`). Use `pro` only when the user asks for More frequently, and
+  call it More frequently, never by its schedule kind (`daily`). It needs a
+  schedule; if the user gave none, ask before quoting. For Weekly, ask which weekday (or which Nth weekday of each month), at
+  what time and in which time zone. For More frequently, ask at what time and in
+  which time zone, and pass `schedule.kind` `daily`.
 - `schedule <owner/repo>`: `updateSchedule` for that repository with the schedule
   the user gives; ask for one if they gave none.
 - `plans`: `getPlans`. `billing`: `getBilling`.
@@ -49,16 +52,16 @@ Sekura: AI red team scans for your GitHub repositories
 
   /sekura                         account and repositories at a glance
   /sekura repos                   repositories Sekura can scan
-  /sekura scan <owner/repo>       quote a scan; it starts only after you agree
+  /sekura scan <owner/repo>       quote a one-time scan; it starts only after you agree
   /sekura scans                   your scans and their status
   /sekura scan-status <scan>      one scan's progress
   /sekura findings <scan>         a scan's findings, with proof
   /sekura report <scan>           link to the report
   /sekura cancel <scan>           what cancelling a scan means; cancels only after you agree
-  /sekura cancel <owner/repo>     the same for a repository's Sekura Always plan
-  /sekura always <owner/repo>     quote a recurring Sekura Always plan
-  /sekura schedule <owner/repo>   change when a Sekura Always plan runs
-  /sekura plans                   repositories on a recurring plan
+  /sekura cancel <owner/repo>     the same for a repository's monthly plan
+  /sekura monthly <owner/repo>    quote a monthly plan: Weekly or More frequently
+  /sekura schedule <owner/repo>   change when a monthly plan runs
+  /sekura plans                   repositories on a monthly plan
   /sekura billing                 what is being billed
   /sekura help                    this list
 
@@ -81,22 +84,22 @@ The server has eighteen tools. Read, change nothing, no confirmation:
 - `getAccount`: who is signed in, whether the Terms are accepted and the email verified, where the Sekura GitHub App is installed, and what is billed. Call it first.
 - `listRepositories`: the repositories the Sekura GitHub App is installed on.
 - `listScans`, `getScan`, `getScanFindings`, `getReportLink`: scans, their status, their findings and the report.
-- `getPlans`, `getBilling`: the repositories on a recurring plan, and a billing summary without card numbers.
+- `getPlans`, `getBilling`: the repositories on a monthly plan, and a billing summary without card numbers.
 
 Quote, then confirm. The quote changes nothing and charges nothing:
 
-- `quoteScan` → `startScan`: a Sekura Once scan of one repository.
-- `quoteAlways` → `startAlways`: a recurring Sekura Always plan for one repository.
+- `quoteScan` → `startScan`: a one-time scan of one repository.
+- `quoteAlways` → `startAlways`: a monthly plan (Weekly or More frequently) for one repository.
 
 Preview, then act. The preview cancels nothing:
 
 - `previewCancelScan` → `cancelScan`: stop a scan inside its five-minute window.
-- `previewCancelPlan` → `cancelPlan`: end a repository's Sekura Always plan.
+- `previewCancelPlan` → `cancelPlan`: end a repository's monthly plan.
 
 One call, charges nothing:
 
-- `updateSchedule`: change when a repository on Sekura Always is scanned.
-- `runNow`: bring an Always plan's next scheduled run forward. It is one of the plan's own runs, so there is no quote.
+- `updateSchedule`: change when a repository on a monthly plan is scanned.
+- `runNow`: bring a monthly plan's next scheduled run forward. It is one of the plan's own runs, so there is no quote.
 
 ## The two-step rule
 
@@ -146,7 +149,7 @@ Then:
 - **A saved card**: call the confirm with that option's `payment`, which is
   `{ "savedCard": { "card": "pm_…" } }` with the card the user picked. Only that
   card is charged, in place, with no browser. Relay the answer: what was charged
-  to which card ("Charged $199 to Visa ending 4242"), the scan id and the link.
+  to which card ("Charged $10 to Visa ending 4242"), the scan id and the link.
 - **Pay with a Checkout link**: call the confirm with no `payment`. It answers 402
   with `checkoutUrl` and `planId`. Run, in the terminal, with a timeout of ten
   minutes:
@@ -171,7 +174,11 @@ picked is charged.
 
 ## What to tell the user
 
-- Through this connection a scan is Sekura Once at the quoted price. Do not mention or offer any free scan.
+- Through this connection a scan is a one-time scan at the quoted price. Do not mention or offer any free scan.
+- The plans a user can buy here: a one-time scan ($10), or a monthly plan for
+  one repository, Weekly ($10 a month per repository) or More frequently ($25 a
+  month per repository). The quote's price is the one that counts. There is no
+  trial. Enterprise is quoted by Sekura: give no price or plan name for it.
 - When `getAccount` says the Terms or the email are not done, or the GitHub App is not installed, give the user the sekura.ai link it names; a scan cannot start before that.
 - A scan can take a while. Offer `getScan` to check on it rather than polling in a loop.
 - Findings carry proof. When summarising, keep the evidence the finding gives; do not soften a severity.

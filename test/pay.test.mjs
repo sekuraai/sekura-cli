@@ -79,6 +79,16 @@ test('after paying in the browser the same session shows the scan', async () => 
   assert.ok(said.includes(scanLink('scan_9')))
 })
 
+test('a monthly plan is named Weekly or More frequently once its first scan starts', async () => {
+  for (const [tier, name] of [['always', 'Weekly'], ['pro', 'More frequently'], ['plus', 'Your monthly plan']]) {
+    const p = { ...pending, plan: tier }
+    plansSeq = [[p], [{ ...started, plan: tier }]]
+    said = ''
+    assert.equal(await runPay(CHECKOUT, { ...quick, timeout: 1, plan: 'plan_1' }), PAY_EXIT.started)
+    assert.match(said, new RegExp(`Payment received\\. ${name} is on for acme/api, and its first scan has started`), tier)
+  }
+})
+
 test('Checkout closed unpaid is reported, after two reads agree', async () => {
   plansSeq = [[pending], [{ ...pending, selected: false }], [{ ...pending, selected: false }]]
   said = ''

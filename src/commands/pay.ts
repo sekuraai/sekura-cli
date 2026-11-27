@@ -10,6 +10,13 @@ export const PAY_EXIT = { started: 0, paid: 0, notSignedIn: 4, cancelled: 3, tim
 
 const planName = (p: Plan | undefined): string => (p?.owner && p?.name ? `${p.owner}/${p.name}` : 'the repository')
 
+// The names a user reads for a monthly plan, keyed by the tier id the server
+// sends, which stays as it is (26 November 2026 pricing). Until 27 November
+// 2026 this line printed a retired plan name for 'always' and named no plan at
+// all for 'pro'. 'plus' is retired but still held by some accounts, so it reads
+// as "Your monthly plan" rather than by its old name.
+const MONTHLY: Readonly<Record<string, string>> = { always: 'Weekly', pro: 'More frequently', plus: 'Your monthly plan' }
+
 const minutes = (raw: string | number | undefined, fallback: number): number => {
   const n = Number(raw)
   return Number.isFinite(n) && n > 0 ? Math.min(n, 60) : fallback
@@ -27,7 +34,8 @@ function sayOpened(link: URL, opened: boolean): void {
 function sayOutcome(state: PaymentState, plan: Plan | undefined): void {
   const repo = planName(plan)
   if (state.kind === 'started') {
-    const what = plan?.plan === 'always' ? `Sekura Always is on for ${repo}, and its first scan` : `The scan of ${repo}`
+    const monthly = plan?.plan ? MONTHLY[plan.plan] : undefined
+    const what = monthly ? `${monthly} is on for ${repo}, and its first scan` : `The scan of ${repo}`
     say(`${tick} Payment received. ${what} has started: scan id ${state.scanId} (${state.scanStatus}).`)
     say(`  ${scanLink(state.scanId)}`)
   } else if (state.kind === 'paid') {
