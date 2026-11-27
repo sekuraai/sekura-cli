@@ -37,9 +37,14 @@ the first word:
   monthly plans: Weekly (`tier` `always`, the default) and More frequently
   (`tier` `pro`). Use `pro` only when the user asks for More frequently, and
   call it More frequently, never by its schedule kind (`daily`). It needs a
-  schedule; if the user gave none, ask before quoting. For Weekly, ask which weekday (or which Nth weekday of each month), at
-  what time and in which time zone. For More frequently, ask at what time and in
-  which time zone, and pass `schedule.kind` `daily`.
+  schedule; if the user gave none, ask before quoting, and always ask the time zone.
+  - Weekly: a weekday and a time (`schedule.kind` `weekly`), or on demand. At most
+    one scan in seven days.
+  - More frequently: every day, every second day or every third day at a time
+    (`schedule.kind` `daily`, `everyDays` 1, 2 or 3), or on demand. At most one scan
+    a day.
+  - On demand: `onDemand` true, keeping the plan's own `kind`, with `minute` and
+    `tz`. Nothing runs until the user asks; `runNow` starts each scan.
 - `schedule <owner/repo>`: `updateSchedule` for that repository with the schedule
   the user gives; ask for one if they gave none.
 - `plans`: `getPlans`. `billing`: `getBilling`.
@@ -99,7 +104,7 @@ Preview, then act. The preview cancels nothing:
 One call, charges nothing:
 
 - `updateSchedule`: change when a repository on a monthly plan is scanned.
-- `runNow`: bring a monthly plan's next scheduled run forward. It is one of the plan's own runs, so there is no quote.
+- `runNow`: run a monthly plan's next scan now: brought forward on a schedule, started on demand. It is one of the plan's own runs, so there is no charge. Over the plan's limit it is refused with the first day a scan may start; tell the user that day.
 
 ## The two-step rule
 
