@@ -1,0 +1,166 @@
+// Tools whose configuration only their own command can change or read
+// (Factory Droid, OpenAI Codex), against stand-ins on PATH that keep their
+// entry in a file: a taken name is removed and added again, a tool that
+// will not remove it gets the exact commands, `status` asks the tool's own
+// list, a tool already signed in is not signed in again, and uninstall
+// says which files it will delete. The stand-ins are shell scripts, so
+// these run on macOS and Linux only. Run after `npm run build`.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const skip = process.platform === 'win32' ? 'the stand-in tools are shell scripts' : false
+const HOME = mkdtempSync(join(tmpdir(), 'sekura-cmd-home-'))
+const PROJECT = mkdtempSync(join(tmpdir(), 'sekura-cmd-project-'))
+const BIN = mkdtempSync(join(tmpdir(), 'sekura-cmd-bin-'))
+process.env.SEKURA_HOME = HOME
+process.env.HOME = HOME
+process.env.PATH = BIN
+process.env.FAKE_DIR = BIN
+delete process.env.XDG_CONFIG_HOME
+delete process.env.SEKURA_API_KEY
+delete process.env.SEKURA_ENDPOINT
+
+// Builtins only: PATH holds nothing but these scripts.
+const tool = (name, list) => writeFileSync(join(BIN, name), `#!/bin/sh
+d="$FAKE_DIR"
+echo "$*" >> "$d/${name}.calls"
+case "$1 $2" in
+  "mcp add")
+    if [ -s "$d/${name}.entry" ]; then
+      echo "Error: could not add MCP server $3." >&2
+      echo "To overwrite this configuration, please first remove the existing server with: /mcp remove $3" >&2
+      exit 1
+    fi
+    if [ "$4" = "--url" ]; then echo "$3 $5" > "$d/${name}.entry"; else echo "$3 $4" > "$d/${name}.entry"; fi
+    exit 0 ;;
+  "mcp remove")
+    if [ -f "$d/${name}.noremove" ]; then echo "Error: remove failed" >&2; exit 1; fi
+    : > "$d/${name}.entry"
+    exit 0 ;;
+  "mcp list")
+${list}
+    exit 0 ;;
+  "mcp login") exit 0 ;;
+esac
+exit 2
+`, { mode: 0o755 })
+
+// Droid lists "name  url"; Codex lists a table with an Auth column.
+tool('droid', `    if [ -s "$d/droid.entry" ]; then while IFS= read -r l; do echo "$l (http)"; done < "$d/droid.entry"; else echo "No MCP servers configured."; fi`)
+tool('codex', `    if [ -s "$d/codex.entry" ]; then
+      echo "Name    Url    Bearer Token Env Var    Status    Auth"
+      while IFS= read -r l; do echo "$l    -    enabled    $(if [ -f "$d/codex.oauth" ]; then echo OAuth; else echo Not logged in; fi)"; done < "$d/codex.entry"
+    else echo "No MCP servers configured yet. Try codex mcp add my-tool -- my-command."; fi`)
+
+const entry = (name) => (existsSync(join(BIN, `${name}.entry`)) ? readFileSync(join(BIN, `${name}.entry`), 'utf8').trim() : '')
+const calls = (name) => (existsSync(join(BIN, `${name}.calls`)) ? readFileSync(join(BIN, `${name}.calls`), 'utf8').trim().split('\n') : [])
+const reset = () => { for (const f of ['droid.entry', 'droid.calls', 'droid.noremove', 'codex.entry', 'codex.calls', 'codex.oauth']) rmSync(join(BIN, f), { force: true }) }
+
+let said = ''
+const write = process.stderr.write.bind(process.stderr)
+process.stderr.write = (s, ...rest) => { said += String(s); return write(s, ...rest) }
+
+const { ENDPOINT } = await import('../dist/catalogue.js')
+const { buildPlan } = await import('../dist/plan.js')
+const { runInit } = await import('../dist/commands/init.js')
+const { runStatus } = await import('../dist/commands/status.js')
+const { runUninstall } = await import('../dist/commands/uninstall.js')
+const { runToolLogins } = await import('../dist/guide.js')
+
+test('Droid on an old address is removed and added again', { skip }, async () => {
+  reset()
+  writeFileSync(join(BIN, 'droid.entry'), 'sekura https://old.example/mcp\n')
+  said = ''
+  const r = await runInit({ yes: true, scope: 'user', tools: 'factory', skill: false, cwd: PROJECT, verify: false })
+  assert.equal(r.failed, 0)
+  assert.equal(r.byHand, 0)
+  assert.equal(entry('droid'), `sekura ${ENDPOINT}`)
+  assert.deepEqual(calls('droid').filter((c) => !c.startsWith('mcp list')), [`mcp add sekura ${ENDPOINT} --type http`, 'mcp remove sekura', `mcp add sekura ${ENDPOINT} --type http`])
+})
+
+test('Droid already on this address reads "already there"', { skip }, async () => {
+  rmSync(join(BIN, 'droid.calls'), { force: true })
+  said = ''
+  const r = await runInit({ yes: true, scope: 'user', tools: 'factory', skill: false, cwd: PROJECT, verify: false })
+  assert.equal(r.written, 0)
+  assert.match(said, /droid mcp list \(already there\)/)
+  assert.ok(!calls('droid').includes('mcp remove sekura'))
+})
+
+test('a Droid that will not remove its entry gets the exact commands to run', { skip }, async () => {
+  reset()
+  writeFileSync(join(BIN, 'droid.entry'), 'sekura https://old.example/mcp\n')
+  writeFileSync(join(BIN, 'droid.noremove'), '')
+  said = ''
+  const r = await runInit({ yes: true, scope: 'user', tools: 'factory', skill: false, cwd: PROJECT, verify: false })
+  assert.equal(r.byHand, 1)
+  assert.match(said, /droid already has a sekura entry and did not remove it/)
+  assert.ok(said.includes('      droid mcp remove sekura    (or, inside the tool: /mcp remove sekura)'), said)
+  assert.ok(said.includes(`      droid mcp add sekura ${ENDPOINT} --type http`), said)
+})
+
+test('status asks each tool\'s own list, and says when nothing is connected', { skip }, async () => {
+  reset()
+  said = ''
+  await runStatus({ cwd: PROJECT, verify: false })
+  assert.match(said, /OpenAI Codex: not connected/)
+  assert.match(said, /Factory Droid: not connected/)
+  assert.doesNotMatch(said, /ask it/)
+  assert.match(said, /Nothing on this machine is connected to Sekura\./)
+
+  writeFileSync(join(BIN, 'codex.entry'), `sekura ${ENDPOINT}\n`)
+  writeFileSync(join(BIN, 'droid.entry'), 'sekura https://elsewhere.example/mcp\n')
+  said = ''
+  await runStatus({ cwd: PROJECT, verify: false })
+  assert.match(said, /OpenAI Codex: connected/)
+  assert.match(said, /Factory Droid: not connected/, 'an entry at another address is not this connection')
+  assert.doesNotMatch(said, /Nothing on this machine/)
+})
+
+test('a tool whose list cannot be read keeps today\'s wording, and never fails', { skip }, async () => {
+  reset()
+  writeFileSync(join(BIN, 'droid'), '#!/bin/sh\nexit 3\n', { mode: 0o755 })
+  said = ''
+  await runStatus({ cwd: PROJECT, verify: false })
+  assert.match(said, /Factory Droid: kept by the tool itself; ask it/)
+  assert.doesNotMatch(said, /Nothing on this machine/)
+  rmSync(join(BIN, 'droid'))
+  said = ''
+  await runStatus({ cwd: PROJECT, verify: false })
+  assert.doesNotMatch(said, /Factory Droid/, 'droid is no longer here, so it is not detected')
+})
+
+test('Codex already signed in is not signed in again, so no new key is made', { skip }, async () => {
+  reset()
+  writeFileSync(join(BIN, 'codex.entry'), `sekura ${ENDPOINT}\n`)
+  const steps = buildPlan({ tools: ['tools-codex'], scope: 'user', skill: false, cwd: PROJECT }).steps
+  const before = await runToolLogins(steps, true, false)
+  assert.ok(calls('codex').includes('mcp login sekura'), 'not signed in yet: the login runs')
+  assert.ok(before.has('OpenAI Codex'))
+  rmSync(join(BIN, 'codex.calls'))
+  writeFileSync(join(BIN, 'codex.oauth'), '')
+  said = ''
+  const after = await runToolLogins(steps, true, false)
+  assert.ok(!calls('codex').includes('mcp login sekura'), 'signed in already: no login')
+  assert.ok(after.has('OpenAI Codex'))
+  assert.match(said, /OpenAI Codex is already signed in to Sekura, so no new key was made/)
+})
+
+test('uninstall names each skill file by its full path before anything is removed', { skip }, async () => {
+  reset()
+  writeFileSync(join(BIN, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  said = ''
+  await runUninstall({ yes: true, scope: 'user', cwd: PROJECT })
+  const review = said.slice(said.indexOf('This will remove Sekura from:'), said.indexOf('and change nothing else.'))
+  assert.ok(review.includes(`skill: ${join(HOME, '.agents', 'skills', 'sekura', 'SKILL.md')}`), review)
+  assert.ok(review.includes(`skill: ${join(HOME, '.claude', 'skills', 'sekura', 'SKILL.md')}`), review)
+  assert.doesNotMatch(review, /· skill\n/)
+  assert.match(review, /OpenAI Codex: runs codex mcp remove sekura/)
+  rmSync(join(BIN, 'claude'))
+})
+
+test.after(() => { for (const d of [HOME, PROJECT, BIN]) rmSync(d, { recursive: true, force: true }) })

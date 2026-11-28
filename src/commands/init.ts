@@ -11,7 +11,7 @@ import { checkbox, confirm, select } from '@inquirer/prompts'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { DOCS, ENDPOINT, PENDING_KEY, TOOLS, carriesKey, home, toolById, type Tool } from '../catalogue.js'
+import { DOCS, ENDPOINT, PENDING_KEY, TOOLS, carriesKey, home, serverNote, toolById, type Tool } from '../catalogue.js'
 import { applyStep, buildPlan, describeStep, detectTools, type Scope } from '../plan.js'
 import { verifyEndpoint } from '../verify.js'
 import { credentialsPath, readKey } from '../auth.js'
@@ -55,6 +55,8 @@ export async function runInit(opts: InitOptions): Promise<{ written: number; byH
   const interactive = !opts.yes && !!process.stdin.isTTY && !!process.stderr.isTTY
   const cwd = opts.cwd ?? process.cwd()
   banner()
+  const note = serverNote()
+  if (note) { say(`  ${note}`); say() }
 
   // 1. Detect. Every detected tool, user scope, the skill and the sign-in
   // are the defaults; a flag answers its own question.

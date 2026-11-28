@@ -62,11 +62,11 @@ npx sekura@latest init --tools claude,cursor --no-skill
 npx sekura@latest init --no-login       # no sign-in here; each tool signs in on first use
 npx sekura@latest init --device         # sign in with a code, for a terminal on another machine
 npx sekura@latest login                 # sign in again, give connected tools the key, pick a repository
-npx sekura@latest status                # what is connected, and who is signed in
-npx sekura@latest billing               # your saved cards, masked; --open to change them
+npx sekura@latest status                # what is connected (asking Codex, Droid, Devin and Tabnine their own list), and who is signed in
+npx sekura@latest billing               # your saved cards, masked, and your active plans; --open to change the cards
 npx sekura@latest pay "<checkout link>" --plan <id>   # open Checkout and wait for the payment
 npx sekura@latest logout                # forget the saved key
-npx sekura@latest uninstall             # remove the entries, the skill, the guidance block and the saved key
+npx sekura@latest uninstall             # remove the entries, the skill and the guidance block; revoke and delete the saved key
 SEKURA_API_KEY=sek_live_… npx sekura@latest init --yes   # unattended, with a key from Settings
 SEKURA_ENDPOINT=https://dev.sekura.ai/mcp npx sekura@latest billing   # against another Sekura server, for testing
 ```
@@ -99,9 +99,12 @@ The skill goes to `~/.agents/skills/sekura/SKILL.md` and, when Claude Code is pr
 
 Signing in creates one Sekura key, named "Sekura CLI (your computer's name)", whichever way you signed in (browser or code). The CLI saves it in `~/.config/sekura/credentials.json` (under `$XDG_CONFIG_HOME` when that is set), readable by you only, and writes it as an `Authorization: Bearer` header into each tool's user configuration. `SEKURA_API_KEY` in the environment is used instead of the saved file when it is set. Nothing printed ever shows the whole key.
 
+- **One key per Sekura server.** A rerun of `init` or `login` uses the saved key while Sekura still takes it, so it makes no new one. A key for `dev.sekura.ai` is kept beside the one for `sekura.ai`, and neither replaces the other.
+- **The server follows the key.** Without `SEKURA_ENDPOINT`, the CLI talks to the server your saved key is from, and every link it prints is on that server. It says so when that is not `sekura.ai`.
+- **Codex and Devin** sign in with keys of their own, and each `mcp login` makes a new one. The CLI skips it when the tool's own list already shows it signed in (Codex shows this).
 - **See or revoke it** at [sekura.ai/app/settings](https://sekura.ai/app/settings) → Agents and API keys. Revoking it there ends it everywhere at once; run `sekura login` for a new one.
 - **`sekura logout`** removes the saved copy. Tools that were given the key keep it.
-- **`sekura uninstall`** removes the entries (with their key), the skill, the guidance block and the saved copy.
+- **`sekura uninstall`** removes the entries (with their key), the skill and the guidance block. Then it revokes the saved key on the server that made it, and deletes the saved copy. If that server cannot revoke a key from the CLI, it tells you which key to revoke in Settings. `SEKURA_API_KEY` is never revoked: it is a key you made. `--keep-login` keeps the saved key, and revokes nothing.
 - **`--no-login`** writes no key anywhere, as 0.1.x did.
 
 Review before running: the source is this repository, the package is [`sekura` on npm](https://www.npmjs.com/package/sekura), and `--dry-run` prints every write the wizard would make.

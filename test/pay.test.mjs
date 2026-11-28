@@ -124,3 +124,24 @@ test('billing --open waits for the cards to change and shows the new list', asyn
   assert.match(said, /Your cards now:/)
   assert.match(said, /Mastercard •••• •••• •••• 5100/)
 })
+
+test('billing lists the active plans by repository: name, plan and schedule', async () => {
+  billingSeq = [{ cards: [visa] }]
+  plansSeq = [[
+    { id: 'p1', owner: 'Srivarsha1031', name: 'DVWA', plan: 'always', tier: 'always', status: 'active', schedule: { description: 'on demand' } },
+    { id: 'p2', owner: 'acme', name: 'api', plan: 'always', tier: 'pro', status: 'active', schedule: { description: 'every Monday at 09:00' }, canceledAt: '2026-11-20T10:00:00Z', currentPeriodEnd: '2026-12-20T10:00:00Z' },
+    { id: 'p3', owner: 'acme', name: 'web', plan: 'once', tier: 'once', status: 'active', schedule: null },
+    { id: 'p4', owner: 'acme', name: 'new', plan: 'always', tier: 'always', status: 'pending', schedule: { description: 'on demand' } },
+  ]]
+  said = ''
+  assert.equal(await runBilling({}), 0)
+  assert.ok(said.indexOf('Visa •••• •••• •••• 4242') < said.indexOf('Active plans:'), 'the cards first')
+  assert.match(said, /Srivarsha1031\/DVWA · Weekly · on demand/)
+  assert.match(said, /acme\/api · More frequently · every Monday at 09:00 · cancelled, ends 20 December 2026/)
+  assert.match(said, /acme\/web · One-time scan\n/)
+  assert.doesNotMatch(said, /acme\/new/, 'a plan waiting on a payment is not active')
+  plansSeq = [[]]
+  said = ''
+  assert.equal(await runBilling({}), 0)
+  assert.match(said, /No active plans\./)
+})

@@ -56,8 +56,17 @@ export type Plan = {
   id: string
   owner?: string
   name?: string
+  /** 'once' or 'always': how the row is billed. */
   plan?: string
+  /** The plan by tier id: 'once', 'free', 'always' (Weekly), 'pro' (More
+   *  frequently), or a retired one. Absent from servers before 27 November 2026. */
+  tier?: string
   status: string
+  /** A monthly plan's schedule, with the server's own words for it ("on demand"). */
+  schedule?: { description?: string } | null
+  /** Set when the owner cancelled a monthly plan that runs to the end of its period. */
+  canceledAt?: string | null
+  currentPeriodEnd?: string | null
   selected?: boolean
   pendingFrom?: string | null
   nextRunAt?: string | null

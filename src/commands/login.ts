@@ -6,7 +6,7 @@
 
 import { Command } from 'commander'
 import { applyStep, buildPlan, detectTools, stepPresent } from '../plan.js'
-import { carriesKey } from '../catalogue.js'
+import { KEYS_PAGE, carriesKey } from '../catalogue.js'
 import { credentialsPath, forgetKey } from '../auth.js'
 import { checkAccount, howToScan, obtainKey, pickRepository, runToolLogins } from '../guide.js'
 import type { Wait } from '../ui.js'
@@ -59,6 +59,6 @@ export const logoutCommand = new Command('logout')
   .action(() => {
     say()
     say(forgetKey() ? `${tick} Removed ${credentialsPath()}` : `${dot} No saved key at ${credentialsPath()}`)
-    say('  Tools that were given the key keep it until you run sekura uninstall. To end it everywhere: https://sekura.ai/app/settings → Agents and API keys.')
+    say(`  Tools that were given the key keep it until you run sekura uninstall. To end it everywhere: ${KEYS_PAGE}.`)
     say()
   })

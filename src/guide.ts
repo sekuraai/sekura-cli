@@ -7,15 +7,16 @@
 
 import { confirm, select } from '@inquirer/prompts'
 import { spawnSync } from 'node:child_process'
-import { forgetKey, openBrowser, readKey, redact, saveKey, signIn } from './auth.js'
+import { adoptSavedKey, forgetKey, openBrowser, readKey, redact, saveKey, signIn } from './auth.js'
 import { getAccount, listRepositories, SignedOut, type Account, type Repository } from './api.js'
-import { carriesKey, nextStep, onPath, SERVER_NAME, type Tool } from './catalogue.js'
+import { carriesKey, HOST, nextStep, onPath, ORIGIN, SERVER_NAME, type Tool } from './catalogue.js'
 import type { Step } from './plan.js'
+import { signedInByTool } from './writers.js'
 import { currentGithubRepo } from './repo.js'
 import { cross, dot, say, tick, waitFor, type Wait } from './ui.js'
 
-const START = 'https://sekura.ai/app/start'
-const DASHBOARD = 'https://sekura.ai/app'
+const START = `${ORIGIN}/app/start`
+const DASHBOARD = `${ORIGIN}/app`
 
 export type Session = { key: string; account: Account | null }
 
@@ -29,6 +30,7 @@ export async function existingSession(): Promise<Session | null> {
   if (!existing) return null
   try {
     const account = await getAccount(existing)
+    if (!fromEnv) adoptSavedKey()
     say(`${tick} Signed in to Sekura as ${account.email ?? account.name ?? redact(existing)}${fromEnv ? ' (SEKURA_API_KEY)' : ''}`)
     return { key: existing, account }
   } catch (e) {
@@ -59,7 +61,7 @@ export async function signInHere(opts: { device?: boolean } = {}): Promise<Sessi
         say(`  On any device, open ${c.uri} and enter ${c.userCode}`)
         if (c.complete) say(`  Or open ${c.complete}`)
         say()
-        say('  Waiting for you to approve on sekura.ai…')
+        say(`  Waiting for you to approve on ${HOST}…`)
       },
     })
     let account: Account | null = null
@@ -84,7 +86,7 @@ const accountReady = (a: Account) => a.termsAccepted !== false && a.emailVerifie
 
 /** Asks Sekura until the Terms are accepted and the email verified. */
 export async function waitForAccount(s: Session, wait: Wait = {}): Promise<boolean> {
-  const r = await waitFor('Waiting for the Terms and your email on sekura.ai… press Enter to skip', async () => {
+  const r = await waitFor(`Waiting for the Terms and your email on ${HOST}… press Enter to skip`, async () => {
     const a = await getAccount(s.key)
     s.account = a
     return accountReady(a)
@@ -101,8 +103,8 @@ export async function checkAccount(s: Session, interactive: boolean, wait: Wait 
   if (a.emailVerified === false) todo.push('verify your email')
   if (!todo.length) return
   const page = a.links?.dashboard ?? DASHBOARD
-  say(`${dot} Before a scan can start, ${todo.join(' and ')} on sekura.ai: ${page}`)
-  if (!interactive || !(await confirm({ message: 'Open sekura.ai to do that now?', default: true }))) return
+  say(`${dot} Before a scan can start, ${todo.join(' and ')} on ${HOST}: ${page}`)
+  if (!interactive || !(await confirm({ message: `Open ${HOST} to do that now?`, default: true }))) return
   openBrowser(page)
   if (await waitForAccount(s, wait)) say(`${tick} Your Sekura account is ready`)
   else say(`${dot} Not done yet; finish it at ${page} before your first scan.`)
@@ -155,7 +157,7 @@ export async function pickRepository(s: Session, cwd: string, interactive: boole
       const go = await select({
         message: repos.length ? `Give Sekura access to ${here}?` : 'Install the Sekura GitHub App?',
         choices: [
-          { name: 'Yes, open sekura.ai (the GitHub App asks which repositories)', value: true },
+          { name: `Yes, open ${HOST} (the GitHub App asks which repositories)`, value: true },
           { name: repos.length ? 'No, pick from the repositories Sekura can already scan' : 'Not now', value: false },
         ],
       })
@@ -204,7 +206,10 @@ export function toolLogin(s: Step): string | null {
  * Runs the tool's own sign-in for each written entry that could not carry
  * the key. The browser is already signed in to sekura.ai, so each is one
  * Approve. `ask: false` when the person already agreed to sign in (init's
- * one question). Returns the names of the tools signed in.
+ * one question). A tool that already shows itself signed in is left alone:
+ * each `mcp login` mints a new key on Sekura, and the one it replaces stays
+ * live, because the tool keeps it and the CLI never sees it. Returns the
+ * names of the tools signed in.
  */
 export async function runToolLogins(steps: Step[], interactive: boolean, ask = true): Promise<Set<string>> {
   const done = new Set<string>()
@@ -212,6 +217,7 @@ export async function runToolLogins(steps: Step[], interactive: boolean, ask = t
   for (const s of steps) {
     const cmd = toolLogin(s)
     if (!cmd || s.kind !== 'tool') continue
+    if (signedInByTool(s.target)) { done.add(s.tool.name); say(`${tick} ${s.tool.name} is already signed in to Sekura, so no new key was made`); continue }
     if (ask && !(await confirm({ message: `Sign ${s.tool.name} in to Sekura now? (runs ${cmd}; approve in the browser)`, default: true }))) continue
     if (!ask) say(`  ${s.tool.name}: running ${cmd}; approve in the browser`)
     const r = spawnSync((s.target as { bin: string }).bin, s.tool.login!, { stdio: 'inherit' })

@@ -44,3 +44,35 @@ export const cardLines = (b: Billing): string[] =>
 
 export const cardsFingerprint = (b: Billing): string =>
   (b.cards ?? []).map((c) => `${c.masked}:${c.isDefault ? 1 : 0}`).join('|')
+
+// The names a user reads for a plan, keyed by the tier id the server sends,
+// which stays as it is (26 November 2026 pricing). 'plus' is retired but
+// still held by some accounts, so it reads as "Your monthly plan" rather than by
+// its old name. A row's `plan` is 'always' for every monthly tier, so the
+// tier is read first: by `plan` alone a More frequently plan reads as Weekly.
+const TIER_NAMES: Readonly<Record<string, string>> = { once: 'One-time scan', free: 'One-time scan', always: 'Weekly', pro: 'More frequently', plus: 'Your monthly plan' }
+
+/** A monthly plan's name, or undefined for a one-time scan. */
+export function monthlyName(p: Plan | undefined): string | undefined {
+  if (!p) return undefined
+  const tier = p.tier ?? p.plan
+  if (tier && TIER_NAMES[tier] && tier !== 'once' && tier !== 'free') return TIER_NAMES[tier]
+  return p.plan === 'always' ? 'Your monthly plan' : undefined
+}
+
+const day = (iso: string): string => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+/** One line per active plan: "owner/repo · Weekly · on demand". */
+export function planLines(plans: Plan[]): string[] {
+  return plans.filter((p) => p.status === 'active').map((p) => {
+    const repo = p.owner && p.name ? `${p.owner}/${p.name}` : p.id
+    const monthly = monthlyName(p)
+    const parts = [repo, monthly ?? 'One-time scan']
+    if (monthly && p.schedule?.description) parts.push(p.schedule.description)
+    if (p.canceledAt) parts.push(p.currentPeriodEnd ? `cancelled, ends ${day(p.currentPeriodEnd)}` : 'cancelled')
+    return parts.join(' · ')
+  })
+}

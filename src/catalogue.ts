@@ -10,16 +10,57 @@
 // PATH. Presence decides what the wizard offers, never what it writes: the
 // person chooses, and a tool they did not choose is not touched.
 
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir, platform } from 'node:os'
 import { join, delimiter } from 'node:path'
 
-export const ENDPOINT = process.env.SEKURA_ENDPOINT?.trim() || 'https://sekura.ai/mcp'
-export const SERVER_NAME = 'sekura'
-export const DOCS = 'https://sekura.ai/connect/'
-
 /** The home directory, overridable for tests. */
 export const home = (): string => process.env.SEKURA_HOME || homedir()
+
+/** Where the saved keys live (auth.ts reads and writes the file). Here,
+ *  because the address below is read from it before anything else loads. */
+export const credentialsPath = (): string => join(process.env.XDG_CONFIG_HOME || join(home(), '.config'), 'sekura', 'credentials.json')
+
+export const PRODUCTION = 'https://sekura.ai/mcp'
+
+/** An address the CLI will send a key to: https, or http on this machine. */
+export function usableEndpoint(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  try {
+    const u = new URL(raw.trim())
+    const local = u.hostname === '127.0.0.1' || u.hostname === 'localhost'
+    return u.protocol === 'https:' || (local && u.protocol === 'http:') ? raw.trim() : null
+  } catch { return null }
+}
+
+/** The server the last saved key was made for. Without it, a run with no
+ *  SEKURA_ENDPOINT after a sign-in on dev.sekura.ai checked sekura.ai, found
+ *  none of the entries it had just written, and linked to production's
+ *  Settings for a key production had never seen (27 November 2026). */
+function savedEndpoint(): string | null {
+  try { return usableEndpoint((JSON.parse(readFileSync(credentialsPath(), 'utf8')) as { current?: unknown })?.current) } catch { return null }
+}
+
+const fromEnv = process.env.SEKURA_ENDPOINT?.trim()
+const fromSaved = fromEnv ? null : savedEndpoint()
+/** SEKURA_ENDPOINT, else the server the saved key belongs to, else production. */
+export const ENDPOINT = fromEnv || fromSaved || PRODUCTION
+/** Where ENDPOINT came from, so a run against another server says so. */
+export const ENDPOINT_SOURCE: 'env' | 'saved' | 'default' = fromEnv ? 'env' : fromSaved ? 'saved' : 'default'
+/** Every link the CLI prints is on the server it talks to: dev.sekura.ai's
+ *  pages for a dev key, never production's. */
+export const ORIGIN = new URL(ENDPOINT).origin
+/** The server's host, where prose names it: sekura.ai, or dev.sekura.ai. */
+export const HOST = new URL(ENDPOINT).host
+export const SERVER_NAME = 'sekura'
+export const DOCS = `${ORIGIN}/connect/`
+export const SETTINGS = `${ORIGIN}/app/settings`
+export const KEYS_PAGE = `${SETTINGS} → Agents and API keys`
+
+/** One line naming the server, for a run that is not against production. */
+export const serverNote = (): string | null =>
+  ENDPOINT === PRODUCTION ? null
+    : `Sekura server: ${ENDPOINT} (${ENDPOINT_SOURCE === 'env' ? 'from SEKURA_ENDPOINT' : 'where your saved key is from; set SEKURA_ENDPOINT to use another'})`
 
 /** VS Code's user directory, where Copilot's `mcp.json` lives. */
 export function codeUserDir(h = home()): string {
@@ -70,13 +111,16 @@ export function onPath(bin: string): boolean {
  *  preference: a command is used when its binary is on PATH, else the next
  *  target; a `link` is never applied, only shown. A command with `get` can
  *  be asked whether the entry is already there, so a rerun reads "already
- *  there" instead of the tool's own "already exists" refusal. A `yaml`
- *  target is one entry under a top-level mapping (Goose's `extensions`). */
+ *  there" instead of the tool's own "already exists" refusal. A command with
+ *  `list` prints every server the tool has, one per line, which answers the
+ *  same question for a tool with no `get`, and lets `status` say "not
+ *  connected" instead of "ask the tool". A `yaml` target is one entry under
+ *  a top-level mapping (Goose's `extensions`). */
 export type Target =
   | { kind: 'json'; path: string; key: string; entry: Record<string, unknown> }
   | { kind: 'toml'; path: string; table: string; lines: string[] }
   | { kind: 'yaml'; path: string; key: string; lines: string[] }
-  | { kind: 'command'; bin: string; add: string[]; remove: string[]; get?: string[] }
+  | { kind: 'command'; bin: string; add: string[]; remove: string[]; get?: string[]; list?: string[] }
   | { kind: 'link'; href: string; note: string }
 
 export type Tool = {
@@ -105,7 +149,7 @@ export type Tool = {
  *  refuses to write a target that carries it. */
 export const PENDING_KEY = '<your key, after sign-in>'
 
-const SIGN_IN = 'the first time the tool uses Sekura, a sekura.ai page opens in your browser: sign in with GitHub and approve.'
+const SIGN_IN = `the first time the tool uses Sekura, a ${HOST} page opens in your browser: sign in with GitHub and approve.`
 const url = { url: ENDPOINT }
 const http = { type: 'http', url: ENDPOINT }
 /** The header a key is sent in, as JSON configurations spell it. */
@@ -148,7 +192,7 @@ export const TOOLS: Tool[] = [
     id: 'tools-codex', name: 'OpenAI Codex',
     detect: (h) => existsSync(join(h, '.codex')) || onPath('codex'),
     user: (h) => [
-      { kind: 'command', bin: 'codex', add: ['mcp', 'add', SERVER_NAME, '--url', ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME] },
+      { kind: 'command', bin: 'codex', add: ['mcp', 'add', SERVER_NAME, '--url', ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'] },
       { kind: 'toml', path: join(h, '.codex', 'config.toml'), table: `mcp_servers.${SERVER_NAME}`, lines: [`url = "${ENDPOINT}"`] },
     ],
     signIn: `run codex mcp login ${SERVER_NAME}, or sign in when Codex first uses Sekura.`,
@@ -206,7 +250,7 @@ export const TOOLS: Tool[] = [
     id: 'tools-factory', name: 'Factory Droid',
     detect: (h) => existsSync(join(h, '.factory')) || onPath('droid'),
     user: () => [
-      { kind: 'command', bin: 'droid', add: ['mcp', 'add', SERVER_NAME, ENDPOINT, '--type', 'http'], remove: ['mcp', 'remove', SERVER_NAME] },
+      { kind: 'command', bin: 'droid', add: ['mcp', 'add', SERVER_NAME, ENDPOINT, '--type', 'http'], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'] },
       { kind: 'link', href: `${DOCS}#tools-factory`, note: 'droid is not on PATH; run the command from the page in a terminal where it is.' },
     ],
     signIn: `type /mcp in Droid and sign in to ${SERVER_NAME}.`,
@@ -215,14 +259,14 @@ export const TOOLS: Tool[] = [
   {
     id: 'tools-tabnine', name: 'Tabnine CLI',
     detect: () => onPath('tabnine'),
-    user: () => [{ kind: 'command', bin: 'tabnine', add: ['mcp', 'add', SERVER_NAME, ENDPOINT, '--type', 'http'], remove: ['mcp', 'remove', SERVER_NAME] }],
+    user: () => [{ kind: 'command', bin: 'tabnine', add: ['mcp', 'add', SERVER_NAME, ENDPOINT, '--type', 'http'], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'] }],
     signIn: 'run /mcp auth in the Tabnine CLI.',
     next: `start a new tabnine session.`,
   },
   {
     id: 'tools-devin', name: 'Devin Desktop and CLI',
     detect: () => onPath('devin'),
-    user: () => [{ kind: 'command', bin: 'devin', add: ['mcp', 'add', SERVER_NAME, ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME] }],
+    user: () => [{ kind: 'command', bin: 'devin', add: ['mcp', 'add', SERVER_NAME, ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'] }],
     signIn: `run devin mcp login ${SERVER_NAME}.`,
     next: `start a new devin session, or restart Devin Desktop.`,
     login: ['mcp', 'login', SERVER_NAME],

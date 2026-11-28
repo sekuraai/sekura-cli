@@ -55,6 +55,22 @@ export function describeStep(s: Step, dryRun = false): string {
   }
 }
 
+/** What uninstall will take out, as the person reads it before agreeing:
+ *  the file or the tool's command, and each skill file by its full path.
+ *  Until 0.4.2 this was describeStep cut at its first colon, which left the
+ *  two skill files reading "skill" and "skill" with no path. */
+export function removalLabel(s: Step): string {
+  switch (s.kind) {
+    case 'tool': {
+      const t = s.target
+      const where = t.kind === 'command' ? `runs ${t.bin} ${t.remove.join(' ')}` : t.kind === 'link' ? 'its command is not on PATH, so nothing is removed here' : t.path
+      return `${s.tool.name}: ${where}`
+    }
+    case 'skill': return `skill: ${s.path}`
+    case 'guidance': return `guidance: the marked Sekura section in ${s.path}`
+  }
+}
+
 export function applyStep(s: Step): Outcome {
   switch (s.kind) {
     case 'tool': return apply(s.target)

@@ -245,8 +245,10 @@ export function hasYaml(t: YamlTarget): boolean {
 
 // ── commands ────────────────────────────────────────────────────────────────
 
-function spawn(bin: string, args: string[]) {
-  return spawnSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+/** A read-only question (get, list) is given a time limit: a tool that
+ *  stopped to ask something on a closed stdin would hang `status` forever. */
+function spawn(bin: string, args: string[], timeout?: number) {
+  return spawnSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}) })
 }
 
 export function runCommand(bin: string, args: string[]): Outcome {
@@ -257,26 +259,86 @@ export function runCommand(bin: string, args: string[]): Outcome {
   return { status: 'ran', where }
 }
 
+const ASK_MS = 15_000
+const URLS = /\bhttps?:\/\/[^\s"'<>()\[\],|]+/g
+const bare = (u: string) => u.replace(/[.,;:]+$/, '').replace(/\/$/, '')
+const isOurs = (u: string) => bare(u) === bare(ENDPOINT)
+/** The lines that name our entry. URLs are taken out first, so a line for
+ *  another server at a sekura.ai address is not read as ours. */
+const ourLines = (out: string) => out.split(/\r?\n/).filter((l) => new RegExp(`(^|[^\\w-])${SERVER_NAME}([^\\w-]|$)`, 'i').test(l.replace(URLS, ' ')))
+
+/** What the tool's own list says, or null when it could not be asked: the
+ *  binary is missing, it failed, or it printed its help instead (an older
+ *  version without `mcp list`). */
+function listed(t: Extract<Target, { kind: 'command' }>): { out: string; lines: string[] } | null {
+  if (!t.list) return null
+  const r = spawn(t.bin, t.list, ASK_MS)
+  if (r.error || r.status !== 0) return null
+  const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`
+  const lines = ourLines(out)
+  if (!lines.length && /\b(usage|unknown command|unrecognized|invalid command)\b/i.test(out)) return null
+  return { out, lines }
+}
+
+/** Whether the tool's list has our entry at our address. A line with our
+ *  name and another address is an entry pointing elsewhere: not connected. */
+function listHas(t: Extract<Target, { kind: 'command' }>): boolean | 'unknown' {
+  const l = listed(t)
+  if (!l) return 'unknown'
+  if (!l.lines.length) return false
+  if (l.lines.some((x) => (x.match(URLS) ?? []).some(isOurs))) return true
+  if (l.lines.some((x) => (x.match(URLS) ?? []).length)) return false
+  // A layout with the address on its own line (one field per line).
+  return (l.out.match(URLS) ?? []).some(isOurs) ? true : 'unknown'
+}
+
+/** Whether the tool's own list shows our entry signed in with OAuth (Codex
+ *  prints an Auth column: "OAuth" once `codex mcp login` has run, "Not
+ *  logged in" before). Every `mcp login` mints a new key on Sekura that
+ *  nothing revokes, so one that has already happened is not repeated. */
+export function signedInByTool(t: Target): boolean {
+  if (t.kind !== 'command') return false
+  const l = listed(t)
+  return !!l && l.lines.some((x) => (x.match(URLS) ?? []).some(isOurs) && /\bOAuth\b/.test(x) && !/\bnot\b/i.test(x))
+}
+
 /** Whether the tool's own command lists our entry at our address, and with
  *  our key when the entry carries one. A tool that does not print its
  *  headers reads as not having it, and the entry is written again. */
 function commandHas(t: Extract<Target, { kind: 'command' }>): boolean | 'unknown' {
-  if (!t.get) return 'unknown'
-  const r = spawn(t.bin, t.get)
+  if (!t.get) return listHas(t)
+  const r = spawn(t.bin, t.get, ASK_MS)
   if (r.error) return 'unknown'
   const key = keyOf(t)
   return r.status === 0 && `${r.stdout}`.includes(ENDPOINT) && (!key || `${r.stdout}`.includes(key))
 }
 
+/** The ways a tool says the name is taken. Factory Droid's is "To overwrite
+ *  this configuration, please first remove the existing server with: /mcp
+ *  remove sekura", which has no "already exists" in it, so until 0.4.2 a
+ *  rerun with a new address left Droid on the old one. */
+const TAKEN = /already exists|already configured|remove the existing|to overwrite/i
+
 /** Adds the entry. A tool that refuses because the name is taken is asked
- *  what it holds: our address is "already there"; another one is replaced,
- *  the way a JSON entry pointing elsewhere is corrected on rerun. */
+ *  what it holds: our address is "already there"; anything else is removed
+ *  and added again, the way a JSON entry pointing elsewhere is corrected on
+ *  rerun. When the tool will not remove it, the person is shown the exact
+ *  commands to run. */
 export function applyCommand(t: Extract<Target, { kind: 'command' }>): Outcome {
   const r = runCommand(t.bin, t.add)
-  if (r.status !== 'failed' || !t.get || !/already exists/i.test(r.why)) return r
-  if (commandHas(t) === true) return { status: 'unchanged', where: `${t.bin} ${t.get.join(' ')}` }
+  if (r.status !== 'failed' || !TAKEN.test(r.why)) return r
+  const asked = t.get ?? t.list
+  if (asked && commandHas(t) === true) return { status: 'unchanged', where: `${t.bin} ${asked.join(' ')}` }
   const out = runCommand(t.bin, t.remove)
-  return out.status === 'failed' ? out : runCommand(t.bin, t.add)
+  if (out.status !== 'failed') return runCommand(t.bin, t.add)
+  // The tool's own way, when its refusal names one ("/mcp remove sekura").
+  const own = /with:\s*(\S.*?)\s*$/i.exec(r.why)?.[1]
+  return {
+    status: 'by-hand',
+    where: redactAll(`${t.bin} ${t.add.join(' ')}`),
+    why: `${t.bin} already has a ${SERVER_NAME} entry and did not remove it (${out.why}). Remove it, then add it again:`,
+    snippet: redactAll([`${t.bin} ${t.remove.join(' ')}${own ? `    (or, inside the tool: ${own})` : ''}`, `${t.bin} ${t.add.join(' ')}`].join('\n')),
+  }
 }
 
 // ── one door for every kind ────────────────────────────────────────────
