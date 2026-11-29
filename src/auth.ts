@@ -18,11 +18,11 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
-import { hostname, platform } from 'node:os'
+import { hostname } from 'node:os'
 import { dirname } from 'node:path'
-import { spawn } from 'node:child_process'
-import { ENDPOINT, HOST, PRODUCTION, credentialsPath, onPath, usableEndpoint } from './catalogue.js'
+import { ENDPOINT, HOST, PRODUCTION, credentialsPath, usableEndpoint } from './catalogue.js'
 import { reach, refusal } from './errors.js'
+import { hasBrowser, openBrowser } from './open.js'
 import { DEVICE_GRANT, deviceSignIn, remoteSession, type DeviceShown, type Poll } from './device.js'
 
 export const ISSUER = new URL(ENDPOINT).origin
@@ -191,27 +191,7 @@ export function pkce(): { verifier: string; challenge: string } {
 
 // ── the browser ────────────────────────────────────────────────────────────
 
-/** Whether this machine has a browser to open. On Linux that takes a
- *  display and xdg-open; a bare server or container has neither, and the
- *  spawn's failure would only arrive after the URL was promised. */
-export function hasBrowser(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (platform() === 'darwin' || platform() === 'win32') return true
-  return !!(env.DISPLAY || env.WAYLAND_DISPLAY) && onPath('xdg-open')
-}
-
-/** Opens a URL in the default browser; false when there is none to ask. */
-export function openBrowser(url: string): boolean {
-  if (!hasBrowser()) return false
-  const [cmd, args] = platform() === 'darwin' ? ['open', [url]]
-    : platform() === 'win32' ? ['cmd', ['/c', 'start', '""', url.replace(/&/g, '^&')]]
-    : ['xdg-open', [url]]
-  try {
-    const child = spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true })
-    child.on('error', () => {})
-    child.unref()
-    return true
-  } catch { return false }
-}
+export { hasBrowser, openBrowser }
 
 // ── the loopback callback ──────────────────────────────────────────────────
 

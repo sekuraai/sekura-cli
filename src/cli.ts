@@ -39,6 +39,8 @@ const { loginCommand, logoutCommand } = await import('./commands/login.js')
 const { payCommand } = await import('./commands/pay.js')
 const { billingCommand } = await import('./commands/billing.js')
 const { DOCS, SUPPORT } = await import('./catalogue.js')
+const { Exit, exitCodeFor, messageFor } = await import('./exit.js')
+const { SignedOut, ToolError } = await import('./api.js')
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
 
@@ -60,5 +62,10 @@ try {
   await program.parseAsync(process.argv)
 } catch (e) {
   if ((e as Error)?.name === 'ExitPromptError') process.exit(130)
+  if (e instanceof Exit) {
+    if (e.message) process.stderr.write(`\n  ${e.message}\n\n`)
+    process.exit(e.code)
+  }
+  if (e instanceof SignedOut || e instanceof ToolError) fail(messageFor(e), exitCodeFor(e))
   fail(`${(e as Error).message}\n  If this keeps happening, write to ${SUPPORT}.`)
 }

@@ -1,8 +1,9 @@
 import { Command } from 'commander'
 import { openBrowser, readKey } from '../auth.js'
-import { getPlans, SignedOut, type Plan } from '../api.js'
-import { monthlyName, openableLink, paymentState, scanLink, type PaymentState } from '../payment.js'
-import { cross, dot, say, tick, waitFor } from '../ui.js'
+import { SignedOut, type Plan } from '../api.js'
+import { planById, waitForPayment } from '../flow.js'
+import { monthlyName, openableLink, scanLink, type PaymentState } from '../payment.js'
+import { cross, dot, say, tick } from '../ui.js'
 
 export type PayOptions = { plan?: string; timeout?: string | number; open?: boolean; intervalMs?: number }
 
@@ -13,10 +14,6 @@ const planName = (p: Plan | undefined): string => (p?.owner && p?.name ? `${p.ow
 const minutes = (raw: string | number | undefined, fallback: number): number => {
   const n = Number(raw)
   return Number.isFinite(n) && n > 0 ? Math.min(n, 60) : fallback
-}
-
-async function planById(key: string, planId: string): Promise<Plan | undefined> {
-  return (await getPlans(key)).plans.find((p) => p.id === planId)
 }
 
 function sayOpened(link: URL, opened: boolean): void {
@@ -58,17 +55,7 @@ export async function runPay(link: string, opts: PayOptions = {}): Promise<numbe
   try { start = await planById(key, planId) } catch (e) {
     if (e instanceof SignedOut) { say(`${cross} Your Sekura key no longer works (${e.message}); run npx sekura@latest login.`); return PAY_EXIT.notSignedIn }
   }
-  let last: Plan | undefined = start
-  let state: PaymentState = { kind: 'waiting' }
-  let cancelledSeen = 0
-  const result = await waitFor('Waiting for the payment to complete in your browser (Enter to stop waiting)', async () => {
-    last = await planById(key, planId)
-    state = paymentState(start, last)
-    if (state.kind === 'cancelled') return ++cancelledSeen >= 2
-    cancelledSeen = 0
-    return state.kind === 'started'
-  }, { timeoutMs: minutes(opts.timeout, 9) * 60_000, ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}) })
-  const final = state as PaymentState
+  const { result, state: final, plan: last } = await waitForPayment(key, planId, start, { timeoutMs: minutes(opts.timeout, 9) * 60_000, ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}) })
   if (result === 'done' || final.kind === 'paid') {
     sayOutcome(final, last)
     return final.kind === 'cancelled' ? PAY_EXIT.cancelled : PAY_EXIT.started

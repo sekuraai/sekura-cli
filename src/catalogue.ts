@@ -52,6 +52,7 @@ export const ENDPOINT_SOURCE: 'env' | 'saved' | 'default' = fromEnv ? 'env' : fr
 export const ORIGIN = new URL(ENDPOINT).origin
 /** The server's host, where prose names it: sekura.ai, or dev.sekura.ai. */
 export const HOST = new URL(ENDPOINT).host
+export const link = (path: string): string => `${ORIGIN}${path.startsWith('/') ? path : `/${path}`}`
 export const SERVER_NAME = 'sekura'
 export const DOCS = `${ORIGIN}/connect/`
 export const SETTINGS = `${ORIGIN}/app/settings`

@@ -4,6 +4,26 @@
 
 export const say = (s = ''): void => { process.stderr.write(s + '\n') }
 
+export const print = (s = ''): void => { process.stdout.write(s + '\n') }
+
+export const printJson = (data: unknown): void => { process.stdout.write(JSON.stringify(data, null, 2) + '\n') }
+
+export const interactive = (): boolean => !!process.stdin.isTTY && !!process.stderr.isTTY
+
+export type Column<T> = { header: string; value: (row: T) => string | number | null | undefined; align?: 'left' | 'right' }
+
+export function table<T>(rows: T[], columns: Column<T>[]): string[] {
+  const cells = rows.map((r) => columns.map((c) => { const v = c.value(r); return v === null || v === undefined ? '' : String(v) }))
+  const widths = columns.map((c, i) => Math.max(c.header.length, ...cells.map((row) => row[i].length)))
+  const line = (row: string[]) => row.map((cell, i) => (columns[i].align === 'right' ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join('  ').trimEnd()
+  return [line(columns.map((c) => c.header)), line(widths.map((w) => '-'.repeat(w))), ...cells.map(line)]
+}
+
+export function printTable<T>(rows: T[], columns: Column<T>[], opts: { json?: boolean; data?: unknown; indent?: string } = {}): void {
+  if (opts.json) { printJson(opts.data ?? rows); return }
+  for (const l of table(rows, columns)) print(`${opts.indent ?? ''}${l}`)
+}
+
 export const tick = '  ✓'
 export const cross = '  ✗'
 export const dot = '  ·'
