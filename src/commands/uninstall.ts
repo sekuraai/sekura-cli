@@ -10,6 +10,7 @@ import { Command } from 'commander'
 import { confirm } from '@inquirer/prompts'
 import { buildPlan, detectTools, removalLabel, removeStep, type Scope } from '../plan.js'
 import { credentialsPath, forgetAllKeys, hostOf, keyName, revokeKey, savedKeys } from '../auth.js'
+import { revokeSessionKey, toolKeyName } from '../session.js'
 import { KEYS_PAGE, serverNote } from '../catalogue.js'
 import { cross, dot, say, tick } from '../ui.js'
 
@@ -28,6 +29,7 @@ export async function runUninstall(opts: { yes?: boolean; keepSkill?: boolean; k
   say('  This will remove Sekura from:')
   for (const s of plan.steps) say(`${dot} ${removalLabel(s)}`)
   for (const k of saved) say(`${dot} the key saved for ${hostOf(k.endpoint)}: revoked on Sekura, then deleted from ${credentialsPath()}`)
+  for (const k of saved) if (k.toolKey && k.toolKey !== k.key) say(`${dot} the key your coding tools were given for ${hostOf(k.endpoint)}: revoked on Sekura`)
   say('  and change nothing else.')
   say()
   if (!opts.yes && !interactive) { say('  There is no terminal to ask in, so nothing was changed. Run sekura uninstall --yes to remove.'); say(); return 0 }
@@ -46,7 +48,12 @@ export async function runUninstall(opts: { yes?: boolean; keepSkill?: boolean; k
   // revoke it. A server that cannot revoke from here is not a failure of
   // the uninstall; the person is told which key to revoke, and where.
   for (const k of saved) {
-    const r = await revokeKey(k.key, k.endpoint)
+    if (k.toolKey && k.toolKey !== k.key) {
+      const t = await revokeKey(k.toolKey, k.endpoint)
+      if (t === 'revoked') say(`${tick} Revoked your coding tools' key on ${hostOf(k.endpoint)}`)
+      else say(`${dot} ${hostOf(k.endpoint)} did not revoke your coding tools' key from here. Revoke "${toolKeyName()}" at ${keysPageOf(k.endpoint)}.`)
+    }
+    const r = await revokeSessionKey(k.key, k.endpoint, k.kind)
     if (r === 'revoked') say(`${tick} Revoked the saved key on ${hostOf(k.endpoint)}`)
     else say(`${dot} ${hostOf(k.endpoint)} did not revoke the saved key from here. Revoke "${keyName()}" at ${keysPageOf(k.endpoint)}.`)
   }

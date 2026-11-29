@@ -36,7 +36,7 @@ export type DeviceCode = {
   interval?: number
 }
 
-const form = (o: Record<string, string>) => ({
+export const form = (o: Record<string, string>) => ({
   method: 'POST',
   headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
   body: new URLSearchParams(o).toString(),
@@ -60,14 +60,16 @@ export type Poll = {
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/**
- * Asks the token endpoint every `interval` seconds until the person has
- * approved, declined, or let the code expire (RFC 8628 §3.4-3.5). Returns
- * the key.
- */
-export async function pollDeviceToken(clientId: string, code: DeviceCode, opts: Poll = {}): Promise<string> {
+export class TokenRouteMissing extends Error {
+  constructor() { super('the sign-in address is not on this server'); this.name = 'TokenRouteMissing' }
+}
+
+export type TokenPoll = Poll & { host?: string; denied?: string; routeMayBeMissing?: boolean }
+
+export async function pollForToken(request: () => Promise<Response>, code: { expires_in: number; interval?: number }, opts: TokenPoll = {}): Promise<Record<string, unknown>> {
   const sleep = opts.sleep ?? realSleep
   const now = opts.now ?? Date.now
+  const host = opts.host ?? HOST
   // The RFC's default when the server names none.
   let interval = Math.max(1, code.interval ?? 5) * 1000
   const deadline = now() + Math.max(1, code.expires_in) * 1000
@@ -76,25 +78,42 @@ export async function pollDeviceToken(clientId: string, code: DeviceCode, opts: 
     if (now() >= deadline) throw new Error('the code expired before it was approved; run the command again for a new one')
     let r: Response
     try {
-      r = await fetch(`${ISSUER}/oauth/token`, form({ grant_type: DEVICE_GRANT, device_code: code.device_code, client_id: clientId, resource: ENDPOINT }))
+      r = await request()
     } catch {
       continue // the network blinked; the code is still good until it expires
     }
     const data = (await r.json().catch(() => ({}))) as Record<string, unknown>
     if (r.ok) {
-      const key = String(data.access_token ?? '')
-      if (!key) throw new Error(`${HOST} answered without a key`)
-      return key
+      if (!String(data.access_token ?? '')) throw new Error(`${host} answered without a key`)
+      return data
     }
+    if (r.status === 404 && opts.routeMayBeMissing) throw new TokenRouteMissing()
+    if (typeof data.reason === 'string' && typeof data.error_description === 'string') throw new Error(data.error_description)
     if (r.status >= 500) continue
     switch (data.error) {
       case 'authorization_pending': continue
-      case 'slow_down': interval += 5000; continue
-      case 'access_denied': throw new Error(`the sign-in was denied on ${HOST}`)
+      case 'slow_down': {
+        const named = Number(data.interval)
+        interval = Number.isFinite(named) && named * 1000 > interval ? named * 1000 : interval + 5000
+        continue
+      }
+      case 'access_denied': throw new Error(opts.denied ?? `the sign-in was denied on ${host}`)
       case 'expired_token': throw new Error('the code expired before it was approved; run the command again for a new one')
       default: throw new Error(refusal(data, r.status))
     }
   }
+}
+
+/**
+ * Asks the token endpoint every `interval` seconds until the person has
+ * approved, declined, or let the code expire (RFC 8628 §3.4-3.5). Returns
+ * the key.
+ */
+export async function pollDeviceToken(clientId: string, code: DeviceCode, opts: Poll = {}): Promise<string> {
+  const data = await pollForToken(
+    () => fetch(`${ISSUER}/oauth/token`, form({ grant_type: DEVICE_GRANT, device_code: code.device_code, client_id: clientId, resource: ENDPOINT })),
+    code, opts)
+  return String(data.access_token)
 }
 
 /** What the person is shown: the page, the code, and the page with the code in it. */

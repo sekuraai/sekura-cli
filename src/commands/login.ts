@@ -6,25 +6,32 @@
 
 import { Command } from 'commander'
 import { applyStep, buildPlan, detectTools, stepPresent } from '../plan.js'
-import { KEYS_PAGE, carriesKey, serverNote } from '../catalogue.js'
-import { credentialsPath, forgetKey } from '../auth.js'
-import { checkAccount, howToScan, obtainKey, pickRepository, runToolLogins } from '../guide.js'
+import { ENDPOINT, KEYS_PAGE, carriesKey, serverNote } from '../catalogue.js'
+import { credentialsPath, forgetKey, hostOf, readSavedKey, savedCredentials } from '../auth.js'
+import { EXIT, Exit } from '../exit.js'
+import { howToScan, toolLogin } from '../guide.js'
+import { revokeSessionKey, toolKeyFor, toolKeyName } from '../session.js'
+import { ensureRepository, ensureSignedIn, ensureTerms } from '../steps.js'
 import type { Wait } from '../ui.js'
 import { cross, dot, say, tick } from '../ui.js'
 
-export async function runLogin(opts: { cwd?: string; device?: boolean; wait?: Wait }): Promise<number> {
+export type LoginOptions = { cwd?: string; device?: boolean; legacyLogin?: boolean; browser?: boolean; wait?: Wait }
+
+export async function runLogin(opts: LoginOptions): Promise<number> {
   const cwd = opts.cwd ?? process.cwd()
   const interactive = !!(process.stdin.isTTY && process.stderr.isTTY)
   say()
   const note = serverNote()
   if (note) say(`  ${note}`)
-  const session = await obtainKey({ interactive, device: opts.device })
-  if (!session) {
-    say(interactive
-      ? '  Not signed in; nothing was changed. Run sekura login again to retry.'
-      : `  There is no terminal to sign in from, so nothing was changed. Run sekura login in a terminal, or set SEKURA_API_KEY to a key from ${KEYS_PAGE}.`)
-    say()
-    return 1
+  const session = await ensureSignedIn({ interactive, legacy: opts.legacyLogin, device: opts.device, browser: opts.browser })
+
+  let toolKey = session.key
+  try {
+    const t = await toolKeyFor(session)
+    toolKey = t.key
+    if (t.minted) say(`${tick} Made a separate key for your coding tools ("${toolKeyName()}"); your sign-in key stays in ${credentialsPath()}`)
+  } catch (e) {
+    if (session.kind === 'cli') throw new Exit(EXIT.error, `Could not make a key for your coding tools: ${(e as Error).message}`)
   }
 
   // The tools Sekura is already in (user scope), with or without a key,
@@ -32,41 +39,64 @@ export async function runLogin(opts: { cwd?: string; device?: boolean; wait?: Wa
   const ids = detectTools(cwd).map((t) => t.id)
   const plain = buildPlan({ tools: ids, scope: 'user', skill: false, cwd })
   const connected = plain.steps.flatMap((s) => (s.kind === 'tool' && stepPresent(s) !== false ? [s.tool.id] : []))
-  const keyed = buildPlan({ tools: connected, scope: 'user', skill: false, cwd, key: session.key })
+  const keyed = buildPlan({ tools: connected, scope: 'user', skill: false, cwd, key: toolKey })
   let failed = 0
   const names: string[] = []
   if (keyed.steps.length) say()
   for (const s of keyed.steps) {
     if (s.kind !== 'tool') continue
     names.push(s.tool.name)
-    if (!carriesKey(s.target)) continue
+    if (!carriesKey(s.target)) {
+      const cmd = toolLogin(s)
+      if (cmd) say(`${dot} ${s.tool.name} keeps its own sign-in: run ${cmd} when you first use it there`)
+      continue
+    }
     const r = applyStep(s)
     if (r.status === 'written' || r.status === 'ran') say(`${tick} ${s.tool.name}: ${r.where}`)
     else if (r.status === 'unchanged') say(`${tick} ${s.tool.name}: already has this key`)
     else if (r.status === 'by-hand') say(`${dot} ${s.tool.name}: ${r.where}: ${r.why}; add the header by hand with the key in ${credentialsPath()}`)
     else if (r.status === 'failed') { failed++; say(`${cross} ${s.tool.name}: ${r.where}: ${r.why}`) }
   }
-  await runToolLogins(keyed.steps, interactive)
-  if (!names.length) say(`${dot} No tool on this machine has Sekura yet: run sekura init.`)
+  if (!names.length) say(`${dot} No tool on this machine has Sekura yet: run npx sekura@latest init.`)
 
   say()
-  await checkAccount(session, interactive, opts.wait)
-  const repo = await pickRepository(session, cwd, interactive, opts.wait)
+  await ensureTerms(session, { interactive, browser: opts.browser, wait: opts.wait, soft: true })
+  const repo = await ensureRepository(session, { interactive, browser: opts.browser, wait: opts.wait, cwd, soft: true })
   if (names.length) { say(); howToScan(names, repo, session.account) }
   say()
   return failed
 }
 
 export const loginCommand = new Command('login')
-  .description('Sign in to Sekura here, give the key to every connected tool, and pick a repository.')
-  .option('--device', 'sign in with a code on another device (the default over SSH and in containers)')
-  .action(async (opts: { device?: boolean }) => { process.exitCode = (await runLogin({ device: opts.device })) ? 1 : 0 })
+  .description('Sign in to Sekura with a GitHub code, give your connected tools a key, accept the Terms and pick a repository.')
+  .option('--legacy-login', 'sign in on a Sekura page instead of with a GitHub code')
+  .option('--device', 'with --legacy-login: sign in with a code on another device')
+  .option('--no-browser', 'print links instead of opening them')
+  .action(async (opts: { device?: boolean; legacyLogin?: boolean; browser?: boolean }) => {
+    process.exitCode = (await runLogin({ device: opts.device, legacyLogin: opts.legacyLogin, browser: opts.browser })) ? EXIT.error : EXIT.done
+  })
+
+export async function runLogout(): Promise<void> {
+  say()
+  const saved = savedCredentials()
+  const key = readSavedKey()
+  if (!saved || !key) {
+    say(`${dot} No saved key at ${credentialsPath()}`)
+    if (process.env.SEKURA_API_KEY?.trim()) say(`${dot} SEKURA_API_KEY is set. That key is yours, so it was left alone.`)
+    say()
+    return
+  }
+  if (saved.kind === 'cli') {
+    const r = await revokeSessionKey(key, ENDPOINT, 'cli')
+    say(r === 'revoked' ? `${tick} Revoked your sign-in key on ${hostOf(ENDPOINT)}` : `${dot} ${hostOf(ENDPOINT)} did not revoke your sign-in key from here. Revoke it at ${KEYS_PAGE}.`)
+  }
+  say(forgetKey() ? `${tick} Removed it from ${credentialsPath()}` : `${dot} No saved key at ${credentialsPath()}`)
+  say(saved.kind === 'cli'
+    ? `  Your coding tools keep their own key until you run npx sekura@latest uninstall. To end it now: ${KEYS_PAGE}.`
+    : `  Tools that were given the key keep it until you run npx sekura@latest uninstall. To end it everywhere: ${KEYS_PAGE}.`)
+  say()
+}
 
 export const logoutCommand = new Command('logout')
-  .description('Forget the Sekura key saved on this machine.')
-  .action(() => {
-    say()
-    say(forgetKey() ? `${tick} Removed ${credentialsPath()}` : `${dot} No saved key at ${credentialsPath()}`)
-    say(`  Tools that were given the key keep it until you run sekura uninstall. To end it everywhere: ${KEYS_PAGE}.`)
-    say()
-  })
+  .description('Sign out here: revoke the sign-in key on Sekura and forget it on this machine.')
+  .action(async () => { await runLogout() })

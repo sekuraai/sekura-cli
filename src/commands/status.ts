@@ -2,56 +2,66 @@
 // server answers. Reads only.
 
 import { Command } from 'commander'
-import { ENDPOINT, carriesKey, serverNote } from '../catalogue.js'
-import { buildPlan, detectTools, stepPresent, type Scope } from '../plan.js'
+import { ENDPOINT, serverNote } from '../catalogue.js'
+import type { Scope } from '../plan.js'
 import { readKey, redact } from '../auth.js'
-import { getAccount, SignedOut } from '../api.js'
-import { verifyEndpoint } from '../verify.js'
-import { cross, dot, say, tick } from '../ui.js'
+import { EXIT } from '../exit.js'
+import { localConnections, readiness, readinessJson, sayChecks, type Readiness } from '../steps.js'
+import { verifyEndpoint, type Verdict } from '../verify.js'
+import { cross, dot, printJson, say, tick } from '../ui.js'
 
-export async function runStatus(opts: { scope?: Scope; cwd?: string; verify?: boolean }): Promise<void> {
+export type StatusOptions = { scope?: Scope; cwd?: string; verify?: boolean; json?: boolean; fixes?: boolean }
+
+export type StatusResult = { readiness: Readiness | null; server: Verdict | null }
+
+export async function runStatus(opts: StatusOptions): Promise<StatusResult> {
   const cwd = opts.cwd ?? process.cwd()
   const scope = opts.scope ?? 'user'
-  const detected = detectTools(cwd)
+  const key = readKey()
+  if (opts.json) {
+    const server = opts.verify === false ? null : await verifyEndpoint(ENDPOINT, 8000, key)
+    const r = await readiness(opts.verify === false ? null : key, { cwd, scope })
+    printJson({ ...readinessJson(r), ...(opts.verify === false ? { signedIn: null, ready: null, keySaved: !!key } : {}), serverAnswers: server ? server.ok : null, serverDetail: server?.detail ?? null })
+    return { readiness: r, server }
+  }
   say()
   const note = serverNote()
   if (note) say(`  ${note}`)
-  if (!detected.length) say('  No supported coding tool found on this machine.')
-  const key = readKey()
-  const plan = buildPlan({ tools: detected.map((t) => t.id), scope, skill: true, cwd, key })
-  const plain = key ? buildPlan({ tools: detected.map((t) => t.id), scope, skill: true, cwd }) : plan
+  const local = localConnections({ cwd, scope })
+  if (!local.detected) say('  No supported coding tool found on this machine.')
   const seen: (boolean | 'unknown')[] = []
-  plan.steps.forEach((s, i) => {
-    let p = stepPresent(s)
-    // An entry without the key is still connected; its tool signs in itself.
-    let how = s.kind === 'tool' && p === true && carriesKey(s.target) ? ' (with your key)' : ''
-    if (s.kind === 'tool' && p !== true && plain !== plan && stepPresent(plain.steps[i]) === true) { p = true; how = ' (signs in in the tool)' }
-    if (s.kind === 'tool') seen.push(p)
-    const mark = p === true ? tick : p === 'unknown' ? dot : cross
-    const noun = s.kind === 'tool' ? 'connected' : 'installed'
-    // A command target is 'unknown' only when the tool has no list to ask,
-    // or its binary did not answer; a link means its binary is not here.
-    const unknown = s.kind !== 'tool' ? '' : s.target.kind === 'command' ? 'kept by the tool itself; ask it'
-      : s.target.kind === 'link' ? 'cannot be checked here, because its command is not on PATH' : 'its file has comments; look by hand'
-    const word = p === true ? noun + how : p === 'unknown' ? unknown : `not ${noun}`
-    const label = s.kind === 'tool' ? s.tool.name : s.kind === 'skill' ? `skill ${s.path}` : `guidance ${s.path}`
-    say(`${mark} ${label}: ${word}`)
-  })
-  for (const s of plan.skipped) say(`${dot} ${s.tool.name}: ${s.why}`)
-  if (seen.length && !plan.skipped.length && seen.every((p) => p === false)) say(`${dot} Nothing on this machine is connected to Sekura.`)
+  for (const row of local.rows) {
+    if (row.kind === 'tool') seen.push(row.state)
+    say(`${row.state === true ? tick : row.state === 'unknown' ? dot : cross} ${row.label}: ${row.word}`)
+  }
+  for (const s of local.skipped) say(`${dot} ${s.name}: ${s.why}`)
+  if (seen.length && !local.skipped.length && seen.every((p) => p === false)) say(`${dot} Nothing on this machine is connected to Sekura.`)
+  let result: StatusResult = { readiness: null, server: null }
   if (opts.verify !== false) {
-    const v = await verifyEndpoint(ENDPOINT)
-    say(`${v.ok ? tick : cross} ${v.detail}`)
-    if (key) {
-      try { const a = await getAccount(key); say(`${tick} Signed in to Sekura as ${a.email ?? a.name ?? redact(key)}`) }
-      catch (e) { say(`${cross} The saved key ${redact(key)} ${e instanceof SignedOut ? 'no longer works: run sekura login' : `could not be checked: ${(e as Error).message}`}`) }
-    } else say(`${dot} Not signed in here: run sekura login to give your tools a key`)
+    const server = await verifyEndpoint(ENDPOINT, 8000, key)
+    say(`${server.ok ? tick : cross} ${server.detail}`)
+    const r = await readiness(key, { cwd, scope })
+    result = { readiness: r, server }
+    const signIn = r.checks.find((c) => c.id === 'signIn')
+    if (!key) say(`${dot} Not signed in here: run npx sekura@latest login`)
+    else if (r.signedIn) say(`${tick} Signed in to Sekura as ${r.account?.email ?? r.account?.name ?? redact(key)}`)
+    else say(`${cross} The saved key ${redact(key)} ${signIn?.state === 'todo' ? 'no longer works: run npx sekura@latest login' : `could not be checked: ${signIn?.detail ?? ''}`}`)
+    if (r.signedIn) {
+      sayChecks(r, { fixes: opts.fixes, skip: ['signIn', 'tools'] })
+      say(r.ready ? `${tick} Ready to scan: npx sekura@latest scan` : `${dot} Not ready to scan yet: npx sekura@latest doctor says what is left`)
+    }
   }
   say()
+  return result
 }
 
+export const statusExitCode = (r: StatusResult): number =>
+  !r.readiness ? EXIT.done : !r.readiness.signedIn ? EXIT.notSignedIn : r.readiness.ready ? EXIT.done : EXIT.accountNotReady
+
 export const statusCommand = new Command('status')
-  .description('Show which tools on this machine are connected to Sekura.')
+  .alias('account')
+  .description('Show your Sekura account (sign-in, Terms, GitHub App, repositories, plans, cards) and which tools here are connected.')
   .option('--scope <scope>', 'user or project', 'user')
-  .option('--no-verify', 'do not check that the Sekura server answers')
-  .action(async (opts: { scope: Scope; verify?: boolean }) => { await runStatus(opts) })
+  .option('--no-verify', 'only look at this machine; do not ask the Sekura server')
+  .option('--json', 'print the checklist as JSON on stdout')
+  .action(async (opts: { scope: Scope; verify?: boolean; json?: boolean }) => { await runStatus(opts) })

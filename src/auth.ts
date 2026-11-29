@@ -38,7 +38,9 @@ export const ISSUER = new URL(ENDPOINT).origin
 // 2026, fourteen in a day). The old shape is still read, as the key for
 // whichever server this run talks to, which is how 0.4.1 used it.
 
-export type Credentials = { key: string; email?: string; createdAt: string }
+export type KeyKind = 'cli' | 'legacy'
+
+export type Credentials = { key: string; email?: string; createdAt: string; kind?: KeyKind; toolKey?: string }
 
 type Store = { current?: string; keys: Record<string, Credentials>; legacy?: Credentials }
 
@@ -86,15 +88,35 @@ export function savedKeys(): (Credentials & { endpoint: string })[] {
   return out
 }
 
-export function saveKey(key: string, email?: string): string {
+export function saveKey(key: string, email?: string, kind?: KeyKind): string {
   const s = readStore()
   // A key in the old shape is filed under this server first, as 0.4.1 used it.
   if (s.legacy && s.legacy.key !== key && !s.keys[ENDPOINT]) s.keys[ENDPOINT] = s.legacy
-  s.keys[ENDPOINT] = { key, ...(email ? { email } : {}), createdAt: new Date().toISOString() }
+  s.keys[ENDPOINT] = { key, ...(email ? { email } : {}), createdAt: new Date().toISOString(), ...(kind ? { kind } : {}) }
   s.current = ENDPOINT
   delete s.legacy
   writeStore(s)
   return credentialsPath()
+}
+
+export function savedCredentials(endpoint = ENDPOINT): Credentials | null {
+  const s = readStore()
+  return s.keys[endpoint] ?? s.legacy ?? null
+}
+
+export function readToolKey(endpoint = ENDPOINT): string | null {
+  const t = readStore().keys[endpoint]?.toolKey
+  return typeof t === 'string' && t ? t : null
+}
+
+export function saveToolKey(toolKey: string | null, endpoint = ENDPOINT): boolean {
+  const s = readStore()
+  const c = s.keys[endpoint]
+  if (!c) return false
+  if (toolKey) c.toolKey = toolKey
+  else delete c.toolKey
+  writeStore(s)
+  return true
 }
 
 /** Files a key read in the old shape under this server, once Sekura has
