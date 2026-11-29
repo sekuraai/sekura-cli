@@ -1,10 +1,33 @@
 import { Command } from 'commander'
 import { openBrowser, readKey } from '../auth.js'
-import { getBilling, getPlans, SignedOut, type Billing } from '../api.js'
-import { cardLines, cardsFingerprint, paymentMethodsLink, planLines } from '../payment.js'
-import { cross, dot, say, tick, waitFor } from '../ui.js'
+import { cliApi, getBilling, getPlans, isMissingRoute, isToolError, SignedOut, type Billing } from '../api.js'
+import { cardLines, cardsFingerprint, openableLink, paymentMethodsLink, planLines } from '../payment.js'
+import { cross, dot, printJson, say, tick, waitFor } from '../ui.js'
 
-export type BillingOptions = { open?: boolean; timeout?: string | number; intervalMs?: number; browser?: boolean }
+export type BillingOptions = { open?: boolean; timeout?: string | number; intervalMs?: number; browser?: boolean; json?: boolean }
+
+export type BillingPage = { link: string; what: 'portal' | 'card' | 'web' }
+
+const stripeLink = (raw: unknown): string | null => (typeof raw === 'string' ? openableLink(raw)?.href ?? null : null)
+
+export async function billingPage(key: string): Promise<BillingPage> {
+  const web: BillingPage = { link: paymentMethodsLink(), what: 'web' }
+  const old = (e: unknown): boolean => isMissingRoute(e) || isToolError(e, 'cli_sign_in_required')
+  try {
+    const link = stripeLink((await cliApi<{ url?: string }>(key, 'POST', '/billing/portal')).url)
+    if (link) return { link, what: 'portal' }
+  } catch (e) {
+    if (old(e)) return web
+    if (!isToolError(e, 'no_customer')) throw e
+  }
+  try {
+    const link = stripeLink((await cliApi<{ url?: string }>(key, 'POST', '/billing/card')).url)
+    return link ? { link, what: 'card' } : web
+  } catch (e) {
+    if (old(e)) return web
+    throw e
+  }
+}
 
 function sayCards(b: Billing, heading: string): void {
   const lines = cardLines(b)
@@ -35,10 +58,24 @@ export async function runBilling(opts: BillingOptions = {}): Promise<number> {
     say(`${cross} ${e instanceof SignedOut ? `Your Sekura key no longer works (${e.message}); run npx sekura@latest login.` : `Sekura could not be asked: ${(e as Error).message}`}`)
     return 1
   }
-  if (!opts.open) { sayCards(before, 'Saved cards:'); await sayPlans(key); return 0 }
-  const link = paymentMethodsLink()
+  if (!opts.open) {
+    if (opts.json) {
+      let plans: unknown = []
+      try { plans = (await getPlans(key)).plans ?? [] } catch { plans = [] }
+      printJson({ cards: before.cards ?? [], plans })
+      return 0
+    }
+    sayCards(before, 'Saved cards:'); await sayPlans(key); return 0
+  }
+  let page: BillingPage
+  try { page = await billingPage(key) } catch (e) {
+    say(`${cross} ${e instanceof SignedOut ? `Your Sekura key no longer works (${e.message}); run npx sekura@latest login.` : `The card page could not be opened: ${(e as Error).message}`}`)
+    return 1
+  }
+  const link = page.link
   const opened = opts.browser === false ? false : openBrowser(link)
-  say(opened ? `${tick} Opened your payment methods in the browser: ${link}` : `${dot} Open this link in a browser to add or change a card: ${link}`)
+  const where = page.what === 'card' ? 'Stripe\'s page for saving a card' : page.what === 'portal' ? 'your cards on Stripe' : 'your payment methods'
+  say(opened ? `${tick} Opened ${where} in the browser: ${link}` : `${dot} Open this link in a browser to add or change a card: ${link}`)
   const was = cardsFingerprint(before)
   let now = before
   const minutes = Number(opts.timeout)
@@ -59,4 +96,5 @@ export const billingCommand = new Command('billing')
   .option('--open', 'open the page where cards are added or changed, then wait for the change')
   .option('--timeout <minutes>', 'how long to wait with --open', '5')
   .option('--no-browser', 'print the link instead of opening it')
+  .option('--json', 'print the saved cards and plans as JSON on stdout')
   .action(async (opts: BillingOptions) => { process.exitCode = await runBilling(opts) })

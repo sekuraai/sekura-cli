@@ -26,7 +26,7 @@ export class Exit extends Error {
 
 export const SIGN_IN_HINT = 'run npx sekura@latest login'
 
-const NOT_READY = new Set(['account_not_ready', 'consent_required', 'signature_required', 'no_repositories', 'not_granted', 'github_sign_in_expired'])
+const NOT_READY = new Set(['account_not_ready', 'consent_required', 'signature_required', 'no_repositories', 'not_granted', 'github_sign_in_expired', 'email_not_verified'])
 
 export function exitCodeFor(e: unknown): ExitCode {
   if (e instanceof Exit) return e.code

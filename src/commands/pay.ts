@@ -4,8 +4,9 @@ import { SignedOut, type Plan } from '../api.js'
 import { planById, waitForPayment } from '../flow.js'
 import { monthlyName, openableLink, scanLink, type PaymentState } from '../payment.js'
 import { cross, dot, say, tick } from '../ui.js'
+import { abandonPayment, offerAbandon, sayAbandoned } from './shared.js'
 
-export type PayOptions = { plan?: string; timeout?: string | number; open?: boolean; intervalMs?: number }
+export type PayOptions = { plan?: string; timeout?: string | number; open?: boolean; intervalMs?: number; abandon?: boolean }
 
 export const PAY_EXIT = { started: 0, paid: 0, notSignedIn: 4, cancelled: 3, timeout: 2, badLink: 1 } as const
 
@@ -37,7 +38,18 @@ function sayOutcome(state: PaymentState, plan: Plan | undefined): void {
   }
 }
 
-export async function runPay(link: string, opts: PayOptions = {}): Promise<number> {
+export async function runAbandon(planId: string | undefined): Promise<number> {
+  const key = readKey()
+  if (!key) { say(`${cross} Not signed in here: run npx sekura@latest login first.`); return PAY_EXIT.notSignedIn }
+  if (!planId) { say(`${cross} --abandon needs --plan <id>: the plan the payment was for.`); return PAY_EXIT.badLink }
+  const result = await abandonPayment(key, planId)
+  sayAbandoned(result)
+  return result === 'abandoned' || result === 'paid' || result === 'not-pending' ? PAY_EXIT.paid : PAY_EXIT.badLink
+}
+
+export async function runPay(link: string | undefined, opts: PayOptions = {}): Promise<number> {
+  if (opts.abandon) return runAbandon(opts.plan)
+  if (!link) { say(`${cross} Give the Checkout link Sekura answered with: npx sekura@latest pay <checkout-link> --plan <id>`); return PAY_EXIT.badLink }
   const url = openableLink(link)
   if (!url) {
     say(`${cross} Not a Stripe Checkout or Sekura link, so it was not opened: ${link}`)
@@ -60,14 +72,20 @@ export async function runPay(link: string, opts: PayOptions = {}): Promise<numbe
     sayOutcome(final, last)
     return final.kind === 'cancelled' ? PAY_EXIT.cancelled : PAY_EXIT.started
   }
+  if (result === 'skipped') {
+    const abandoned = await offerAbandon(key, planId)
+    if (abandoned === 'abandoned') return PAY_EXIT.cancelled
+    if (abandoned === 'paid') return PAY_EXIT.paid
+  }
   say(`${dot} ${result === 'skipped' ? 'Stopped waiting' : 'No payment yet'}. The Checkout link stays valid for 24 hours; the scan starts as soon as it is paid. Ask your coding tool for getPlans to check.`)
   return PAY_EXIT.timeout
 }
 
 export const payCommand = new Command('pay')
   .description('Open a Stripe Checkout link from a Sekura quote in your browser and wait until the payment lands.')
-  .argument('<checkout-link>', 'the Checkout link Sekura answered with')
+  .argument('[checkout-link]', 'the Checkout link Sekura answered with')
   .option('--plan <id>', 'the plan id from the same answer, to wait on')
   .option('--timeout <minutes>', 'how long to wait', '9')
   .option('--no-open', 'print the link instead of opening it')
-  .action(async (link: string, opts: PayOptions) => { process.exitCode = await runPay(link, opts) })
+  .option('--abandon', 'cancel the payment that --plan is waiting on, so you can ask again; nothing is charged')
+  .action(async (link: string | undefined, opts: PayOptions) => { process.exitCode = await runPay(link, opts) })

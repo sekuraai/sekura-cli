@@ -1,0 +1,229 @@
+import { confirm } from '@inquirer/prompts'
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { Command } from 'commander'
+import { CLI_API, ToolError, cliApi, cliFetch, isMissingRoute, isToolError, tools, type Findings, type Json, type ReportLink, type ScanDetail } from '../api.js'
+import { EXIT, Exit, exitCodeFor, messageFor } from '../exit.js'
+import { exitCodeOfStart, scanFinished, watchScan, type ConfirmFlags, type StartOutcome } from '../flow.js'
+import { scanLink } from '../payment.js'
+import { currentGithubRepo } from '../repo.js'
+import { defaultRepository } from '../state.js'
+import { cross, dot, interactive, say, tick } from '../ui.js'
+
+export const DOCTOR_HINT = 'Run npx sekura@latest doctor to see what is left to set up.'
+
+export type QuoteOptions = ConfirmFlags & { browser?: boolean }
+
+export function withQuoteOptions(cmd: Command): Command {
+  return cmd
+    .option('--quote', 'print the quote, save it here and start nothing')
+    .option('--confirm <quoteId>', 'start exactly the quote that --quote printed')
+    .option('--yes', 'do not ask; needs --max-price for anything paid or authorized')
+    .option('--max-price <usd>', 'with --yes or --confirm, the most this may cost in US dollars')
+    .option('--card <card>', 'the saved card to charge: default, its last four digits, or its pm_ id')
+    .option('--json', 'print data as JSON on stdout')
+    .option('--no-browser', 'print links instead of opening them')
+}
+
+export function merged<T extends Record<string, unknown>>(cmd: Command): T {
+  const out: Record<string, unknown> = { ...(cmd.parent?.opts() ?? {}) }
+  for (const [k, v] of Object.entries(cmd.opts())) if (v !== undefined) out[k] = v
+  return out as T
+}
+
+export async function ready<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn() } catch (e) {
+    if (e instanceof ToolError && exitCodeFor(e) === EXIT.accountNotReady) {
+      throw new Exit(EXIT.accountNotReady, `${messageFor(e)}\n  ${DOCTOR_HINT}`, { code: e.code, ...e.data })
+    }
+    throw e
+  }
+}
+
+const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
+
+export function resolveRepository(given: string | undefined, cwd: string = process.cwd()): string {
+  if (given) {
+    const name = given.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '')
+    if (!REPO.test(name)) throw new Exit(EXIT.error, `${given} is not a GitHub repository name. Give it as owner/repo.`)
+    return name
+  }
+  const saved = defaultRepository()
+  if (saved) return saved
+  const here = currentGithubRepo(cwd)
+  if (here) return here
+  throw new Exit(EXIT.error, 'No repository was named, none is saved as your default, and this folder has no GitHub remote. Give it as owner/repo, or run npx sekura@latest repos to see the ones Sekura can scan.')
+}
+
+const AGENT_LINE = /^If the person agrees, call |payment: \{ sharedPaymentToken|^nextStep:/
+const CONFIRM_WITH = /; confirm with payment: \{ savedCard: (?:true|\{ card: "[^"]*" \}) \}/g
+const CHECKOUT_HOW = /: leave payment out; the answer is 402 with a Stripe Checkout link to open in the person's browser/
+
+export function personText(text: string): string {
+  const out: string[] = []
+  for (const raw of text.split('\n')) {
+    if (AGENT_LINE.test(raw.replace(/^- /, ''))) continue
+    out.push(raw.replace(CONFIRM_WITH, '').replace(CHECKOUT_HOW, ': a Stripe Checkout page in your browser'))
+  }
+  while (out.length && !out[out.length - 1].trim()) out.pop()
+  return out.join('\n')
+}
+
+export function sayText(text: string): void {
+  say()
+  for (const l of personText(text).split('\n')) say(`  ${l}`)
+  say()
+}
+
+export const withoutConfirm = (args: Json): Json => {
+  const { confirm: _dropped, ...rest } = args
+  return rest
+}
+
+const cliOnly = (e: unknown): boolean => isMissingRoute(e) || isToolError(e, 'cli_sign_in_required')
+
+export type Abandoned = 'abandoned' | 'paid' | 'not-pending' | 'unsupported' | 'failed'
+
+export async function abandonPayment(key: string, planId: string): Promise<Abandoned> {
+  try {
+    const r = await cliApi<{ abandoned?: boolean }>(key, 'POST', '/payments/abandon', { planId })
+    return r.abandoned ? 'abandoned' : 'not-pending'
+  } catch (e) {
+    if (cliOnly(e)) return 'unsupported'
+    if (isToolError(e, 'paid')) return 'paid'
+    return 'failed'
+  }
+}
+
+export function sayAbandoned(result: Abandoned): void {
+  if (result === 'abandoned') say(`${tick} The payment was cancelled. Nothing was charged, and you can ask again whenever you like.`)
+  else if (result === 'paid') say(`${tick} That payment went through, so there was nothing to cancel.`)
+  else if (result === 'not-pending') say(`${dot} Nothing was waiting on a payment, so nothing was changed.`)
+  else if (result === 'unsupported') say(`${dot} This Sekura server cannot cancel a payment from here. The Checkout link stops working by itself after 24 hours.`)
+  else say(`${cross} The payment could not be cancelled just now. The Checkout link stops working by itself after 24 hours.`)
+}
+
+export async function offerAbandon(key: string, planId: string | null): Promise<Abandoned | null> {
+  if (!planId || !interactive()) return null
+  const yes = await confirm({ message: 'Cancel this payment? Nothing is charged, and the Checkout link stops working.', default: false })
+  if (!yes) return null
+  const result = await abandonPayment(key, planId)
+  sayAbandoned(result)
+  return result
+}
+
+export type Saved = { kind: 'saved'; path: string; bytes: number } | { kind: 'link'; link: string; expiresAt: string | null; requiresSignIn: boolean }
+
+const REPORT_REFUSALS: Record<string, (scanId: string, data: Json) => string> = {
+  email_not_verified: () => `Verify the email address on your Sekura account before reading a report. ${DOCTOR_HINT}`,
+  not_found: (id) => `There is no scan ${id} on this account. npx sekura@latest scans lists yours.`,
+  report_missing: (id) => `Scan ${id} has no report to download.`,
+  no_report_yet: (id, d) => `Scan ${id} has no report yet${typeof d.status === 'string' ? `: it is ${d.status}` : ''}. To wait for it: npx sekura@latest scan show ${id} --watch`,
+  report_expired: (id) => `The report for scan ${id} is no longer kept, so it cannot be downloaded.`,
+}
+
+export const defaultReportPath = (scanId: string, cwd: string = process.cwd()): string =>
+  resolve(cwd, `sekura-report-${scanId.replace(/[^A-Za-z0-9._-]/g, '_')}.html`)
+
+export async function fetchReport(key: string, scanId: string, output?: string): Promise<Saved> {
+  const path = `/scans/${encodeURIComponent(scanId)}/report`
+  const r = await cliFetch(key, 'GET', path, undefined, { timeoutMs: 120_000 })
+  if (r.ok) {
+    const body = Buffer.from(await r.arrayBuffer())
+    const to = output ? resolve(output) : defaultReportPath(scanId)
+    writeFileSync(to, body)
+    return { kind: 'saved', path: to, bytes: body.length }
+  }
+  const data = (await r.json().catch(() => null)) as Json | null
+  const code = typeof data?.code === 'string' ? data.code : null
+  const oldServer = r.status === 404 && !code
+  if (!oldServer && code !== 'cli_sign_in_required') {
+    if (r.status === 401) throw new Exit(EXIT.notSignedIn, 'Your Sekura key no longer works; run npx sekura@latest login.')
+    const said = typeof data?.error === 'string' ? data.error : typeof data?.message === 'string' ? data.message : `Sekura answered HTTP ${r.status}`
+    throw new ToolError({ op: `GET ${CLI_API}${path}`, status: r.status, code: code ?? 'refused', message: REPORT_REFUSALS[code ?? '']?.(scanId, data ?? {}) ?? said, data: data ?? {} })
+  }
+  const link: ReportLink = (await tools.getReportLink(key, { scanId })).data
+  return { kind: 'link', link: link.link, expiresAt: link.expiresAt ?? null, requiresSignIn: !!link.requiresSignIn }
+}
+
+export function saySaved(s: Saved): void {
+  if (s.kind === 'saved') say(`${tick} Report saved to ${s.path}`)
+  else say(`${dot} This Sekura server does not hand the report to the CLI. Open it in a browser${s.requiresSignIn ? ' (it asks you to sign in)' : ''}: ${s.link}`)
+}
+
+const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info', 'informational', 'unrated']
+
+export function severityWords(counts: Record<string, number>): string {
+  const names = Object.keys(counts).sort((a, b) => {
+    const [x, y] = [SEVERITY_ORDER.indexOf(a), SEVERITY_ORDER.indexOf(b)]
+    return (x < 0 ? 99 : x) - (y < 0 ? 99 : y)
+  })
+  return names.filter((n) => counts[n] > 0).map((n) => `${counts[n]} ${n}`).join(', ')
+}
+
+export function sayFindings(f: Findings, shown = f.findings.length): void {
+  if (!f.total) { say(`${tick} No findings.`); return }
+  say(`${tick} ${f.total} ${f.total === 1 ? 'finding' : 'findings'}: ${severityWords(f.counts)}`)
+  f.findings.slice(0, shown).forEach((x, i) => {
+    say(`    ${i + 1}. [${x.severity}] ${x.title}${x.location ? ` — ${x.location}` : ''}`)
+  })
+  if (f.total > shown) say(`    … and ${f.total - shown} more: npx sekura@latest findings ${f.scanId}`)
+}
+
+export function sayScan(d: ScanDetail): void {
+  const s = d.scan
+  const repo = s.target_owner && s.target_repo ? `${s.target_owner}/${s.target_repo}` : 'the repository'
+  const count = typeof s.findings_count === 'number' ? `, ${s.findings_count} ${s.findings_count === 1 ? 'finding' : 'findings'}` : ''
+  say(`${s.status === 'failed' ? cross : scanFinished(s.status) ? tick : dot} Scan ${s.id} of ${repo}: ${s.status}${s.status === 'done' ? count : ''}`)
+  say(`    ${d.link ?? scanLink(s.id)}`)
+}
+
+export type FollowOptions = { watch?: boolean; report?: boolean; output?: string; json?: boolean; timeoutMs?: number; intervalMs?: number }
+
+export async function followScan(key: string, scanId: string, opts: FollowOptions = {}): Promise<void> {
+  const watching = opts.watch ?? (interactive() && !opts.json)
+  if (!watching) {
+    say(`${dot} To follow it: npx sekura@latest scan show ${scanId} --watch`)
+    return
+  }
+  const w = await watchScan(key, scanId, {
+    ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
+    ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}),
+    onStatus: (status) => { if (!scanFinished(status)) say(`${dot} ${status}`) },
+  })
+  if (w.result !== 'done') {
+    throw new Exit(EXIT.stoppedWaiting, `${w.result === 'skipped' ? 'Stopped watching' : 'Still running after the wait'}; the scan carries on. To look again: npx sekura@latest scan show ${scanId} --watch`, { scanId, status: w.status })
+  }
+  if (w.detail) sayScan(w.detail)
+  if (w.status !== 'done') throw new Exit(EXIT.error, `The scan ended as ${w.status}, so there is no report.`, { scanId, status: w.status })
+  try { sayFindings((await tools.getScanFindings(key, { scanId, limit: 10 })).data, 10) } catch (e) {
+    say(`${cross} The findings could not be read: ${messageFor(e)}`)
+  }
+  if (opts.report === false) return
+  try { saySaved(await fetchReport(key, scanId, opts.output)) } catch (e) {
+    say(`${cross} The report could not be saved: ${messageFor(e)}. Try npx sekura@latest report ${scanId}`)
+  }
+}
+
+export async function afterStart(key: string, o: StartOutcome, opts: FollowOptions & { what: string } ): Promise<void> {
+  if (o.kind === 'started') {
+    if (o.text) sayText(o.text)
+    say(`${tick} ${opts.what} started.${o.scanId ? ` Scan id ${o.scanId}.` : ''}`)
+    if (o.scanId) await followScan(key, o.scanId, opts)
+    return
+  }
+  if (o.kind === 'paid-started') {
+    say(`${tick} Payment received. ${opts.what} started: scan id ${o.scanId} (${o.scanStatus}).`)
+    await followScan(key, o.scanId, opts)
+    return
+  }
+  if (o.kind === 'paid') {
+    say(`${tick} Payment received. The scan starts within a few minutes: npx sekura@latest scans`)
+    return
+  }
+  if (o.kind === 'payment-cancelled') {
+    throw new Exit(EXIT.declined, 'Checkout was closed without paying, so nothing was charged and nothing was started.', { planId: o.planId })
+  }
+  if (o.why === 'skipped') await offerAbandon(key, o.planId)
+  throw new Exit(exitCodeOfStart(o) as typeof EXIT.stoppedWaiting, `No payment yet. The Checkout link stays valid for 24 hours, and the scan starts as soon as it is paid: ${o.checkoutUrl}${o.planId ? `\n  To wait for it again: npx sekura@latest pay ${o.checkoutUrl} --plan ${o.planId} --no-open` : ''}`, { planId: o.planId, checkoutUrl: o.checkoutUrl })
+}
