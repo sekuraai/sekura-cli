@@ -6,7 +6,7 @@
 
 import { Command } from 'commander'
 import { applyStep, buildPlan, detectTools, stepPresent } from '../plan.js'
-import { KEYS_PAGE, carriesKey } from '../catalogue.js'
+import { KEYS_PAGE, carriesKey, serverNote } from '../catalogue.js'
 import { credentialsPath, forgetKey } from '../auth.js'
 import { checkAccount, howToScan, obtainKey, pickRepository, runToolLogins } from '../guide.js'
 import type { Wait } from '../ui.js'
@@ -16,8 +16,16 @@ export async function runLogin(opts: { cwd?: string; device?: boolean; wait?: Wa
   const cwd = opts.cwd ?? process.cwd()
   const interactive = !!(process.stdin.isTTY && process.stderr.isTTY)
   say()
+  const note = serverNote()
+  if (note) say(`  ${note}`)
   const session = await obtainKey({ interactive, device: opts.device })
-  if (!session) { say('  Not signed in; nothing was changed.'); say(); return 1 }
+  if (!session) {
+    say(interactive
+      ? '  Not signed in; nothing was changed. Run sekura login again to retry.'
+      : `  There is no terminal to sign in from, so nothing was changed. Run sekura login in a terminal, or set SEKURA_API_KEY to a key from ${KEYS_PAGE}.`)
+    say()
+    return 1
+  }
 
   // The tools Sekura is already in (user scope), with or without a key,
   // get the entry again with this key.
@@ -44,7 +52,7 @@ export async function runLogin(opts: { cwd?: string; device?: boolean; wait?: Wa
   say()
   await checkAccount(session, interactive, opts.wait)
   const repo = await pickRepository(session, cwd, interactive, opts.wait)
-  if (names.length) { say(); howToScan(names, repo) }
+  if (names.length) { say(); howToScan(names, repo, session.account) }
   say()
   return failed
 }

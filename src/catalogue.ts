@@ -56,11 +56,12 @@ export const SERVER_NAME = 'sekura'
 export const DOCS = `${ORIGIN}/connect/`
 export const SETTINGS = `${ORIGIN}/app/settings`
 export const KEYS_PAGE = `${SETTINGS} → Agents and API keys`
+export const SUPPORT = 'support@sekura.ai'
 
 /** One line naming the server, for a run that is not against production. */
 export const serverNote = (): string | null =>
   ENDPOINT === PRODUCTION ? null
-    : `Sekura server: ${ENDPOINT} (${ENDPOINT_SOURCE === 'env' ? 'from SEKURA_ENDPOINT' : 'where your saved key is from; set SEKURA_ENDPOINT to use another'})`
+    : `Sekura server: ${ENDPOINT} (${ENDPOINT_SOURCE === 'env' ? 'from --endpoint or SEKURA_ENDPOINT' : 'where your saved key is from; set SEKURA_ENDPOINT to use another'})`
 
 /** VS Code's user directory, where Copilot's `mcp.json` lives. */
 export function codeUserDir(h = home()): string {
@@ -165,7 +166,7 @@ export const TOOLS: Tool[] = [
     id: 'tools-claude', name: 'Claude Code',
     detect: (h) => existsSync(join(h, '.claude')) || existsSync(join(h, '.claude.json')) || onPath('claude'),
     user: (h, key) => [
-      { kind: 'command', bin: 'claude', add: ['mcp', 'add', '--transport', 'http', '-s', 'user', SERVER_NAME, ENDPOINT, ...(key ? ['--header', `Authorization: Bearer ${key}`] : [])], remove: ['mcp', 'remove', '-s', 'user', SERVER_NAME], get: ['mcp', 'get', SERVER_NAME] },
+      ...(key ? [] : [{ kind: 'command' as const, bin: 'claude', add: ['mcp', 'add', '--transport', 'http', '-s', 'user', SERVER_NAME, ENDPOINT], remove: ['mcp', 'remove', '-s', 'user', SERVER_NAME], get: ['mcp', 'get', SERVER_NAME] }]),
       { kind: 'json', path: join(h, '.claude.json'), key: 'mcpServers', entry: { ...http, ...auth(key) } },
     ],
     project: (cwd) => [{ kind: 'json', path: join(cwd, '.mcp.json'), key: 'mcpServers', entry: http }],
@@ -264,7 +265,7 @@ export const TOOLS: Tool[] = [
     next: `start a new tabnine session.`,
   },
   {
-    id: 'tools-devin', name: 'Devin Desktop and CLI',
+    id: 'tools-devin', name: 'Devin Desktop and the Devin CLI',
     detect: () => onPath('devin'),
     user: () => [{ kind: 'command', bin: 'devin', add: ['mcp', 'add', SERVER_NAME, ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'] }],
     signIn: `run devin mcp login ${SERVER_NAME}.`,

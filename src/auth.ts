@@ -22,6 +22,7 @@ import { hostname, platform } from 'node:os'
 import { dirname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { ENDPOINT, HOST, PRODUCTION, credentialsPath, onPath, usableEndpoint } from './catalogue.js'
+import { reach, refusal } from './errors.js'
 import { DEVICE_GRANT, deviceSignIn, remoteSession, type DeviceShown, type Poll } from './device.js'
 
 export const ISSUER = new URL(ENDPOINT).origin
@@ -59,7 +60,8 @@ function writeStore(s: Store): void {
   const p = credentialsPath()
   if (!Object.keys(s.keys).length) { if (existsSync(p)) rmSync(p); return }
   if (!s.current || !s.keys[s.current]) s.current = Object.keys(s.keys)[0]
-  mkdirSync(dirname(p), { recursive: true })
+  mkdirSync(dirname(p), { recursive: true, mode: 0o700 })
+  try { chmodSync(dirname(p), 0o700) } catch {}
   writeFileSync(p, JSON.stringify({ current: s.current, keys: s.keys }, null, 2) + '\n', { mode: 0o600 })
   try { chmodSync(p, 0o600) } catch { /* Windows */ }
 }
@@ -255,9 +257,9 @@ export async function listen(state: string, timeoutMs: number): Promise<{ redire
 // ── the flow ───────────────────────────────────────────────────────────────
 
 async function post(path: string, body: string, type: string): Promise<Record<string, unknown>> {
-  const r = await fetch(`${ISSUER}${path}`, { method: 'POST', headers: { 'content-type': type, accept: 'application/json' }, body })
+  const r = await reach(`${ISSUER}${path}`, { method: 'POST', headers: { 'content-type': type, accept: 'application/json' }, body })
   const data = (await r.json().catch(() => ({}))) as Record<string, unknown>
-  if (!r.ok) throw new Error(`${HOST} refused the sign-in (${path}): ${data.error_description || data.error || r.status}`)
+  if (!r.ok) throw new Error(refusal(data, r.status))
   return data
 }
 

@@ -8,11 +8,13 @@ export const tick = '  ✓'
 export const cross = '  ✗'
 export const dot = '  ·'
 
-export function banner(): void {
+export function banner(opts: { login?: boolean } = {}): void {
   say()
   say('  Sekura — connect your coding tool')
   say('  Every scan is quoted first and started only after you agree.')
-  say('  Sign in once here, and your tools will not ask again.')
+  say(opts.login === false
+    ? '  Each tool asks you to sign in to Sekura the first time it uses it.'
+    : '  Sign in once here, and the tools that take a key will not ask again.')
   say()
 }
 
@@ -24,6 +26,21 @@ export type Wait = { intervalMs?: number; timeoutMs?: number; skipOnEnter?: bool
 export const WAIT = { intervalMs: 2500, timeoutMs: 300_000 }
 
 const FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+
+export function spinner(message: string): () => void {
+  if (!process.stderr.isTTY) { say(`  ${message}`); return () => {} }
+  let f = 0
+  const draw = () => { process.stderr.write(`\r  ${FRAMES[f++ % FRAMES.length]} ${message}`) }
+  draw()
+  const timer = setInterval(draw, 120)
+  let stopped = false
+  return () => {
+    if (stopped) return
+    stopped = true
+    clearInterval(timer)
+    process.stderr.write('\r\x1b[2K')
+  }
+}
 
 /**
  * Asks `check` until it says yes, the person presses Enter, or the time is

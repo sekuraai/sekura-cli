@@ -50,6 +50,7 @@ Nothing is charged without a quote and your yes, and only the card you pick is c
 | `--device` | Sign in with a code on another device. The default over SSH (`SSH_CONNECTION`, `SSH_TTY`), in Codespaces, devcontainers (`REMOTE_CONTAINERS`) and Gitpod. `sekura login` takes it too. |
 | `--dry-run` | Show the plan and change nothing. Never signs in and needs no key. |
 | `--no-verify` | Don't check that the Sekura server answers. |
+| `--endpoint <url>` | Use another Sekura server instead of `https://sekura.ai`, such as `https://dev.sekura.ai` or a local one at `http://127.0.0.1:8787`. The same as setting `SEKURA_ENDPOINT`. Works with every command. |
 
 Project scope never writes the key, because project files get committed.
 
@@ -68,16 +69,27 @@ npx sekura@latest pay "<checkout link>" --plan <id>   # open Checkout and wait f
 npx sekura@latest logout                # forget the saved key
 npx sekura@latest uninstall             # remove the entries, the skill and the guidance block; revoke and delete the saved key
 SEKURA_API_KEY=sek_live_… npx sekura@latest init --yes   # unattended, with a key from Settings
-SEKURA_ENDPOINT=https://dev.sekura.ai/mcp npx sekura@latest billing   # against another Sekura server, for testing
+npx sekura@latest billing --endpoint https://dev.sekura.ai   # against another Sekura server, for testing
 ```
+
+## Another Sekura server
+
+`SEKURA_ENDPOINT` (or `--endpoint`) points the sign-in, the server check, the links and the address written into each tool at another Sekura server:
+
+```bash
+SEKURA_ENDPOINT=https://dev.sekura.ai npx sekura@latest init
+npx sekura@latest init --endpoint http://127.0.0.1:8787
+```
+
+The address must be `https://`, or `http://` for `127.0.0.1` or `localhost` only (use `127.0.0.1` for a local server), with or without `/mcp` at the end. The default is `https://sekura.ai`. Each server's key is kept under that server's address in `credentials.json`, and a key saved for one server is never sent to another. After a sign-in on another server, a run without the override stays on that server (see Your key); run `sekura init --endpoint https://sekura.ai` to point your tools back at `https://sekura.ai`.
 
 ## What it writes
 
 | Tool | User scope | Project scope |
 |---|---|---|
-| Claude Code | `claude mcp add --transport http -s user sekura …`, or `~/.claude.json` → `mcpServers.sekura` | `.mcp.json` |
+| Claude Code | `claude mcp add --transport http -s user sekura …`, or `~/.claude.json` → `mcpServers.sekura` (always the file when it carries your key) | `.mcp.json` |
 | Cursor | `~/.cursor/mcp.json` → `mcpServers.sekura` | `.cursor/mcp.json` |
-| GitHub Copilot (VS Code) | the VS Code user `mcp.json` → `servers.sekura` | `.mcp.json` |
+| GitHub Copilot in VS Code | the VS Code user `mcp.json` → `servers.sekura` | `.mcp.json` |
 | OpenAI Codex | `codex mcp add sekura --url …`, or `~/.codex/config.toml` → `[mcp_servers.sekura]` | — |
 | Kiro | `~/.kiro/settings/mcp.json` | `.kiro/settings/mcp.json` |
 | Cline | `~/.cline/data/settings/cline_mcp_settings.json` (shared by the extension, v4 and later, and the Cline CLI) | — |
@@ -97,10 +109,10 @@ The skill goes to `~/.agents/skills/sekura/SKILL.md` and, when Claude Code is pr
 
 ## Your key
 
-Signing in creates one Sekura key, named "Sekura CLI (your computer's name)", whichever way you signed in (browser or code). The CLI saves it in `~/.config/sekura/credentials.json` (under `$XDG_CONFIG_HOME` when that is set), readable by you only, and writes it as an `Authorization: Bearer` header into each tool's user configuration. `SEKURA_API_KEY` in the environment is used instead of the saved file when it is set. Nothing printed ever shows the whole key.
+Signing in creates one Sekura key, named "Sekura CLI (your computer's name)", whichever way you signed in (browser or code). The CLI saves it in `~/.config/sekura/credentials.json` (under `$XDG_CONFIG_HOME` when that is set) and writes it as an `Authorization: Bearer` header into each tool's user configuration. The key is stored in plain text. Every file the CLI writes it into, its own and each tool's, is set to mode 0600 (readable by you only), and `~/.config/sekura` to 0700; a tool that later rewrites its own file may set its own mode. On Windows the files keep the permissions of your user folder. The key never appears on a command line: for Claude Code it is written into `~/.claude.json` rather than passed to `claude mcp add`. `SEKURA_API_KEY` in the environment is used instead of the saved file when it is set. Nothing printed ever shows the whole key.
 
-- **One key per Sekura server.** A rerun of `init` or `login` uses the saved key while Sekura still takes it, so it makes no new one. A key for `dev.sekura.ai` is kept beside the one for `sekura.ai`, and neither replaces the other.
-- **The server follows the key.** Without `SEKURA_ENDPOINT`, the CLI talks to the server your saved key is from, and every link it prints is on that server. It says so when that is not `sekura.ai`.
+- **One key per Sekura server.** A rerun of `init` or `login` uses the saved key while Sekura still takes it, so it makes no new one. A key for `dev.sekura.ai` is kept beside the one for `sekura.ai` in the same file, and neither replaces the other.
+- **The server follows the key.** Without `SEKURA_ENDPOINT` or `--endpoint`, the CLI talks to the server your saved key is from, and every link it prints is on that server. It says so when that is not `sekura.ai`.
 - **Codex and Devin** sign in with keys of their own, and each `mcp login` makes a new one. The CLI skips it when the tool's own list already shows it signed in (Codex shows this).
 - **See or revoke it** at [sekura.ai/app/settings](https://sekura.ai/app/settings) → Agents and API keys. Revoking it there ends it everywhere at once; run `sekura login` for a new one.
 - **`sekura logout`** removes the saved copy. Tools that were given the key keep it.
@@ -112,6 +124,10 @@ Review before running: the source is this repository, the package is [`sekura` o
 ## Every tool, by hand
 
 The page at [sekura.ai/connect](https://sekura.ai/connect/) has the file or screen for every tool, including the ones this installer cannot reach (claude.ai, Replit, Lovable, Bolt, v0, and the rest).
+
+## Help
+
+Write to [support@sekura.ai](mailto:support@sekura.ai).
 
 ## Licence
 

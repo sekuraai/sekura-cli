@@ -59,7 +59,7 @@ test('pending, then slow_down, then a key: the interval grows by five seconds', 
 
 test('access_denied and expired_token stop with a clear message', async () => {
   stub([() => json(400, { error: 'access_denied' })])
-  await assert.rejects(pollDeviceToken('c', CODE, { sleep: async () => {} }), /declined on sekura\.ai/)
+  await assert.rejects(pollDeviceToken('c', CODE, { sleep: async () => {} }), /denied on sekura\.ai/)
   stub([() => json(400, { error: 'expired_token' })])
   await assert.rejects(pollDeviceToken('c', CODE, { sleep: async () => {} }), /code expired/)
   stub([() => json(400, { error: 'invalid_client', error_description: 'unknown client' })])
@@ -99,7 +99,7 @@ test('over SSH, signIn registers one client for both grants and signs in with th
   assert.deepEqual(seen[0].body.redirect_uris, ['http://127.0.0.1/callback'])
   assert.equal(seen[1].body.client_id, 'client-2')
   assert.deepEqual(why, ['SSH_CONNECTION is set'])
-  assert.deepEqual(shown, [{ userCode: 'ABCD-EFGH', uri: CODE.verification_uri, complete: CODE.verification_uri_complete }])
+  assert.deepEqual(shown, [{ userCode: 'ABCD-EFGH', uri: CODE.verification_uri, complete: CODE.verification_uri_complete, expiresIn: CODE.expires_in }])
 })
 
 test('--device is used on any machine; what is printed names the page and the code, never the device_code', async () => {

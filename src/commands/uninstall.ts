@@ -30,6 +30,7 @@ export async function runUninstall(opts: { yes?: boolean; keepSkill?: boolean; k
   for (const k of saved) say(`${dot} the key saved for ${hostOf(k.endpoint)}: revoked on Sekura, then deleted from ${credentialsPath()}`)
   say('  and change nothing else.')
   say()
+  if (!opts.yes && !interactive) { say('  There is no terminal to ask in, so nothing was changed. Run sekura uninstall --yes to remove.'); say(); return 0 }
   if (interactive && !(await confirm({ message: 'Remove?', default: false }))) { say('  Nothing was changed.'); return 0 }
   let failed = 0
   for (const s of plan.steps) {

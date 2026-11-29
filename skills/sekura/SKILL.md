@@ -80,6 +80,7 @@ Setup, in a terminal:
 
 Add repositories: https://sekura.ai/app (the Sekura GitHub App)
 Documentation:    https://sekura.ai/connect/
+Support:          support@sekura.ai
 ```
 
 ## Tools
@@ -190,3 +191,4 @@ picked is charged.
 - Sekura scans only repositories the user has granted through the Sekura GitHub App. To add one: https://sekura.ai/app.
 
 Documentation for every tool and client: https://sekura.ai/connect/
+Support: support@sekura.ai

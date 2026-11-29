@@ -11,23 +11,43 @@
 // is on another device) and gives the resulting key to each tool, so none
 // of them asks, then helps with the Terms, the GitHub App and a repository.
 
-import { Command } from 'commander'
 import { createRequire } from 'node:module'
-import { initCommand } from './commands/init.js'
-import { statusCommand } from './commands/status.js'
-import { uninstallCommand } from './commands/uninstall.js'
-import { loginCommand, logoutCommand } from './commands/login.js'
-import { payCommand } from './commands/pay.js'
-import { billingCommand } from './commands/billing.js'
-import { DOCS } from './catalogue.js'
+import { COMMANDS, ENDPOINT_FLAG, ENDPOINT_VAR, endpointFromArgv, parseOrigin, unknownCommand } from './origin.js'
+
+const fail = (message: string, code = 1): never => {
+  process.stderr.write(`\n  ${message}\n\n`)
+  process.exit(code)
+}
+
+const flag = endpointFromArgv(process.argv.slice(2))
+if (flag !== null) {
+  try { process.env[ENDPOINT_VAR] = `${parseOrigin(flag)}/mcp` } catch (e) { fail((e as Error).message) }
+} else if (process.env[ENDPOINT_VAR]?.trim()) {
+  try { process.env[ENDPOINT_VAR] = `${parseOrigin(process.env[ENDPOINT_VAR]!)}/mcp` } catch (e) { fail(`${ENDPOINT_VAR}: ${(e as Error).message}`) }
+}
+
+const stray = unknownCommand(process.argv.slice(2))
+if (stray !== null) {
+  fail(`Unknown command ${stray}. Commands: ${COMMANDS.filter((c) => c !== 'help').join(', ')}.\n  To scan a repository, ask your coding tool: /sekura scan owner/repo (quoted first, started only after you agree).`)
+}
+
+const { Command } = await import('commander')
+const { initCommand } = await import('./commands/init.js')
+const { statusCommand } = await import('./commands/status.js')
+const { uninstallCommand } = await import('./commands/uninstall.js')
+const { loginCommand, logoutCommand } = await import('./commands/login.js')
+const { payCommand } = await import('./commands/pay.js')
+const { billingCommand } = await import('./commands/billing.js')
+const { DOCS, SUPPORT } = await import('./catalogue.js')
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
 
 const program = new Command()
 program
   .name('sekura')
-  .description(`Connect your coding tool to Sekura.\n\n  npx sekura@latest init    (a bare npx sekura@latest runs init too)\n\nDocumentation: ${DOCS}`)
+  .description(`Connect your coding tool to Sekura.\n\n  npx sekura@latest init    (a bare npx sekura@latest runs init too)\n\nDocumentation: ${DOCS}\nSupport: ${SUPPORT}`)
   .version(version)
+  .option(`${ENDPOINT_FLAG} <url>`, `the Sekura server to use instead of https://sekura.ai, such as https://dev.sekura.ai or http://127.0.0.1:8787 (also ${ENDPOINT_VAR})`)
   .addCommand(initCommand, { isDefault: true })
   .addCommand(loginCommand)
   .addCommand(statusCommand)
@@ -39,8 +59,6 @@ program
 try {
   await program.parseAsync(process.argv)
 } catch (e) {
-  // Ctrl-C inside a prompt is an exit, not an error.
   if ((e as Error)?.name === 'ExitPromptError') process.exit(130)
-  process.stderr.write(`\n  ${(e as Error).message}\n\n`)
-  process.exit(1)
+  fail(`${(e as Error).message}\n  If this keeps happening, write to ${SUPPORT}.`)
 }
