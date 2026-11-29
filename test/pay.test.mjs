@@ -14,7 +14,14 @@ const KEY = 'sek_live_PayTestKey0123456789abcdWXYZ'
 let plansSeq = []
 let billingSeq = []
 const asked = []
+let cliRoutes = null
 globalThis.fetch = async (url, init = {}) => {
+  const path = new URL(String(url)).pathname
+  if (path.startsWith('/api/cli/v1/')) {
+    asked.push(path)
+    const answer = cliRoutes?.[path.slice('/api/cli/v1'.length)]
+    return new Response(JSON.stringify(answer?.body ?? { ok: false }), { status: answer?.status ?? 404, headers: { 'content-type': 'application/json' } })
+  }
   const body = init.body ? JSON.parse(init.body) : null
   const tool = body?.params?.name
   asked.push(tool)
@@ -123,6 +130,41 @@ test('billing --open waits for the cards to change and shows the new list', asyn
   assert.match(said, /Open this link in a browser to add or change a card: https:\/\/sekura\.ai\/app\/payment-methods/)
   assert.match(said, /Your cards now:/)
   assert.match(said, /Mastercard •••• •••• •••• 5100/)
+})
+
+test('billing --open on a server with the CLI routes opens Stripe: the portal, or card setup when there is no customer yet', async () => {
+  const { billingPage } = await import('../dist/commands/billing.js')
+  cliRoutes = { '/billing/portal': { status: 200, body: { ok: true, url: 'https://billing.stripe.com/p/session/test_1' } } }
+  assert.deepEqual(await billingPage(KEY), { link: 'https://billing.stripe.com/p/session/test_1', what: 'portal' })
+  cliRoutes = {
+    '/billing/portal': { status: 404, body: { ok: false, code: 'no_customer', error: 'No Stripe customer yet.', message: 'No Stripe customer yet.' } },
+    '/billing/card': { status: 200, body: { ok: true, url: 'https://checkout.stripe.com/c/pay/cs_setup_1', sessionId: 'cs_setup_1' } },
+  }
+  assert.deepEqual(await billingPage(KEY), { link: 'https://checkout.stripe.com/c/pay/cs_setup_1', what: 'card' })
+  cliRoutes = { '/billing/portal': { status: 403, body: { ok: false, code: 'cli_sign_in_required', error: 'x', message: 'x' } } }
+  assert.equal((await billingPage(KEY)).what, 'web', 'a key without the cli scope gets the Sekura page')
+  cliRoutes = { '/billing/portal': { status: 200, body: { ok: true, url: 'https://evil.example/portal' } }, '/billing/card': { status: 200, body: { ok: true, url: 'https://evil.example/card' } } }
+  assert.equal((await billingPage(KEY)).what, 'web', 'a link that is not Stripe or Sekura is never opened')
+  cliRoutes = null
+  assert.equal((await billingPage(KEY)).what, 'web', 'a server without the routes gets the Sekura page')
+})
+
+test('pay --abandon cancels a pending payment, and says so when the server cannot', async () => {
+  cliRoutes = { '/payments/abandon': { status: 200, body: { ok: true, abandoned: true, status: 'abandoned', planIds: ['plan_1'] } } }
+  said = ''
+  assert.equal(await runPay(undefined, { abandon: true, plan: 'plan_1' }), 0)
+  assert.match(said, /The payment was cancelled\. Nothing was charged/)
+  cliRoutes = { '/payments/abandon': { status: 409, body: { ok: false, code: 'paid', error: 'paid', message: 'paid' } } }
+  said = ''
+  assert.equal(await runPay(undefined, { abandon: true, plan: 'plan_1' }), 0)
+  assert.match(said, /That payment went through/)
+  cliRoutes = null
+  said = ''
+  assert.equal(await runPay(undefined, { abandon: true, plan: 'plan_1' }), PAY_EXIT.badLink)
+  assert.match(said, /This Sekura server cannot cancel a payment from here/)
+  said = ''
+  assert.equal(await runPay(undefined, { abandon: true }), PAY_EXIT.badLink)
+  assert.match(said, /--abandon needs --plan <id>/)
 })
 
 test('billing lists the active plans by repository: name, plan and schedule', async () => {

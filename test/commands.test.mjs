@@ -69,7 +69,6 @@ const { buildPlan } = await import('../dist/plan.js')
 const { runInit } = await import('../dist/commands/init.js')
 const { runStatus } = await import('../dist/commands/status.js')
 const { runUninstall } = await import('../dist/commands/uninstall.js')
-const { runToolLogins } = await import('../dist/guide.js')
 
 test('Droid on an old address is removed and added again', { skip }, async () => {
   reset()
@@ -134,20 +133,17 @@ test('a tool whose list cannot be read keeps today\'s wording, and never fails',
   assert.doesNotMatch(said, /Factory Droid/, 'droid is no longer here, so it is not detected')
 })
 
-test('Codex already signed in is not signed in again, so no new key is made', { skip }, async () => {
+test('init never runs a tool\'s own sign-in: Codex is connected and its one command is printed', { skip }, async () => {
   reset()
-  writeFileSync(join(BIN, 'codex.entry'), `sekura ${ENDPOINT}\n`)
-  const steps = buildPlan({ tools: ['tools-codex'], scope: 'user', skill: false, cwd: PROJECT }).steps
-  const before = await runToolLogins(steps, true, false)
-  assert.ok(calls('codex').includes('mcp login sekura'), 'not signed in yet: the login runs')
-  assert.ok(before.has('OpenAI Codex'))
-  rmSync(join(BIN, 'codex.calls'))
-  writeFileSync(join(BIN, 'codex.oauth'), '')
   said = ''
-  const after = await runToolLogins(steps, true, false)
-  assert.ok(!calls('codex').includes('mcp login sekura'), 'signed in already: no login')
-  assert.ok(after.has('OpenAI Codex'))
-  assert.match(said, /OpenAI Codex is already signed in to Sekura, so no new key was made/)
+  const r = await runInit({ yes: true, scope: 'user', tools: 'codex', skill: false, cwd: PROJECT, verify: false })
+  assert.equal(r.failed, 0)
+  assert.equal(entry('codex'), `sekura ${ENDPOINT}`)
+  assert.ok(calls('codex').includes(`mcp add sekura --url ${ENDPOINT}`))
+  assert.ok(!calls('codex').some((c) => c.startsWith('mcp login')), 'no browser sign-in is started for the tool')
+  assert.match(said, /Sign in once per tool:/)
+  assert.match(said, /OpenAI Codex: run codex mcp login sekura/)
+  assert.equal(buildPlan({ tools: ['tools-codex'], scope: 'user', skill: false, cwd: PROJECT }).steps.length, 1)
 })
 
 test('uninstall names each skill file by its full path before anything is removed', { skip }, async () => {

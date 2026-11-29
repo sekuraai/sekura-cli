@@ -18,13 +18,13 @@ const README = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
 // confirmArguments, scanId, planId) does.
 const NAMED = /\b(?:get|list|quote|start|preview|cancel|update|run)[A-Z][A-Za-z]*\b/g
 
-test('there are eighteen tools, each listed once', () => {
-  assert.equal(TOOL_NAMES.length, 18)
-  assert.equal(new Set(TOOL_NAMES).size, 18)
+test('there are twenty tools, each listed once', () => {
+  assert.equal(TOOL_NAMES.length, 20)
+  assert.equal(new Set(TOOL_NAMES).size, 20)
 })
 
-test('every tool the skill names is one the server has, and it names all eighteen', () => {
-  const named = new Set(SKILL.match(NAMED))
+test('every tool the skill names is one the server has, and it names all twenty', () => {
+  const named = new Set(SKILL.match(NAMED).filter((n) => n !== 'quoteId'))
   const unknown = [...named].filter((n) => !TOOL_NAMES.includes(n))
   const missing = TOOL_NAMES.filter((n) => !named.has(n))
   assert.deepEqual(unknown, [], `the skill names tools the server does not have: ${unknown.join(', ')}`)
@@ -40,7 +40,7 @@ test('/sekura scan and monthly quote first; cancel previews', () => {
   assert.match(SKILL, /`monthly <owner\/repo>` \(or `always <owner\/repo>`, its older name\):\s+`quoteAlways`/)
   assert.match(SKILL, /`cancel <scan>`: `previewCancelScan`/)
   assert.match(SKILL, /`previewCancelPlan` with that repository/)
-  assert.match(SKILL, /`schedule <owner\/repo>`: `updateSchedule`/)
+  assert.match(SKILL, /`schedule <owner\/repo>`: `quoteSchedule`/)
 })
 
 test('startScan is told to carry the disclosureVersion and amountCents the quote returned', () => {
@@ -49,11 +49,28 @@ test('startScan is told to carry the disclosureVersion and amountCents the quote
   assert.doesNotMatch(SKILL, /call the same tool again/, 'the old one-tool preview contract is gone')
 })
 
-test('neither the skill nor the README mentions a free scan, except to rule it out', () => {
-  assert.ok(SKILL.includes('Through this connection a scan is a one-time scan at the quoted price. Do not mention or offer any free scan.'))
-  const rest = SKILL.replace('Do not mention or offer any free scan.', '')
-  assert.doesNotMatch(rest, /free (first )?scan/i)
-  assert.doesNotMatch(README, /free (first )?scan/i)
+test('the free first scan is the person\'s to start in a terminal, and never offered through a coding tool', () => {
+  assert.ok(SKILL.includes('Through these tools a scan is a one-time scan at the quoted price. Never offer or start a free scan through these tools.'))
+  assert.ok(SKILL.includes('A new account\'s free first scan is started by the user themselves, in a terminal, with `npx sekura@latest`'))
+  const rest = SKILL.replace('Never offer or start a free scan through these tools.', '')
+  for (const [name, text] of [['SKILL.md', rest], ['README.md', README]]) {
+    for (const line of text.split('\n')) {
+      if (/free (first )?scan/i.test(line)) assert.match(line, /terminal/, `${name}: ${line}`)
+    }
+  }
+  assert.doesNotMatch(SKILL, /free (first )?scan[^.]*\b(startScan|quoteScan)\b/i)
+})
+
+test('an agent starts something through the CLI only by --quote then --confirm', () => {
+  assert.match(SKILL, /Run the command with `--quote`/)
+  assert.match(SKILL, /run the same command with `--confirm <quoteId>`/)
+  assert.match(SKILL, /Never pass `--yes` to a command that starts, changes or cancels anything/)
+  assert.match(SKILL, /never accept the Terms for the user/)
+})
+
+test('setup steps are sent to the terminal, not to a web page', () => {
+  for (const command of ['npx sekura@latest terms', 'npx sekura@latest repos --add', 'npx sekura@latest billing --open', 'npx sekura@latest doctor']) assert.ok(SKILL.includes(command), command)
+  assert.doesNotMatch(SKILL, /sekura\.ai\/app\b/)
 })
 
 // The plans were renamed on 26 November 2026 (Weekly $10 a month, More
@@ -65,7 +82,7 @@ test('neither the skill nor the README mentions a free scan, except to rule it o
 // is case-sensitive: "Sign in to Sekura once you have reviewed the plan" in
 // init is not the retired plan. A `daily` in backticks is the schedule kind
 // the skill passes for More frequently, not a word shown to the user.
-const RETIRED = /Sekura Always|Sekura Once|Scan Once|ScanPlus|ScanPro|LiveScan|MasterScan|Always plan|\$9\.99|\$20(?![0-9])|\$199|\$200|\$300|\$1,500|[Ff]ree trial|\b[Dd]aily\b(?!`)/
+const RETIRED = /Sekura Always|Sekura Once|Scan Once|ScanPlus|ScanPro|LiveScan|MasterScan|Always plan|\$9\.99|\$20(?![0-9])|\$199|\$200|\$300|\$1,500|[Ff]ree trial|\b[Dd]aily\b(?![`'])/
 
 test('nothing the CLI ships names a retired plan or price', () => {
   const dist = new URL('../dist/', import.meta.url)
@@ -81,7 +98,7 @@ const skip = !URL_ ? 'set SEKURA_TOOLS_LIST_URL (e.g. https://dev.sekura.ai/mcp)
   : !KEY ? 'SEKURA_TOOLS_LIST_URL is set but SEKURA_API_KEY is not; tools/list needs a read write key'
   : false
 
-test('the live server lists exactly these eighteen tools', { skip }, async () => {
+test('the live server lists exactly these twenty tools', { skip }, async () => {
   const r = await fetch(URL_, {
     method: 'POST',
     headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },

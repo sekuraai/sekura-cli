@@ -37,6 +37,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.pathname === '/.well-known/oauth-authorization-server') return json(200, { issuer: u.origin, ...(revocation ? { revocation_endpoint: revocation } : {}) })
   if (u.pathname === '/oauth/revoke') return new Response('', { status: 200 })
   if (u.pathname === '/mcp' && !rpc) return json(401, { error: 'invalid_token' })
+  if (u.pathname === '/mcp' && rpc.method === 'ping') return json(200, { jsonrpc: '2.0', id: rpc.id, result: {} })
+  if (u.pathname.startsWith('/api/cli/v1/')) return json(404, { ok: false })
   if (u.pathname === '/mcp') {
     const data = { email: 'dev@example.test', termsAccepted: true, emailVerified: true, links: { dashboard: `${DEV}/app`, start: `${DEV}/app/start` } }
     if (rpc.params.name === 'listRepositories') return json(200, { result: { structuredContent: { installations: [{ account: 'acme', repositories: [{ fullName: 'acme/api' }] }] } } })
@@ -50,8 +52,8 @@ const write = process.stderr.write.bind(process.stderr)
 process.stderr.write = (s, ...rest) => { said += String(s); return write(s, ...rest) }
 
 const { ENDPOINT, DOCS, SETTINGS, ENDPOINT_SOURCE } = await import('../dist/catalogue.js')
-const { credentialsPath, saveKey, readKey, readSavedKey, savedKeys, forgetKey, revokeKey, keyName } = await import('../dist/auth.js')
-const { existingSession } = await import('../dist/guide.js')
+const { credentialsPath, saveKey, readKey, readSavedKey, savedKeys, forgetKey, revokeKey, keyName, savedCredentials, readToolKey, saveToolKey } = await import('../dist/auth.js')
+const { currentSession, toolKeyFor } = await import('../dist/session.js')
 const { runInit } = await import('../dist/commands/init.js')
 const { runStatus } = await import('../dist/commands/status.js')
 const { runUninstall } = await import('../dist/commands/uninstall.js')
@@ -86,8 +88,10 @@ test('a key in the 0.4.1 shape is used here, and filed under this server once Se
   mkdirSync(join(HOME, '.config', 'sekura'), { recursive: true })
   writeFileSync(credentialsPath(), JSON.stringify({ key: KEY, createdAt: '2026-11-27T10:00:00Z' }))
   assert.equal(readKey(), KEY)
-  const s = await existingSession()
+  const s = await currentSession()
   assert.equal(s.key, KEY)
+  assert.equal(s.kind, 'legacy', 'a key saved before 0.5.0 is the one the tools share')
+  assert.deepEqual(await toolKeyFor(s), { key: KEY, separate: false, minted: false })
   assert.deepEqual(Object.keys(stored().keys), [ENDPOINT])
   assert.equal(stored().current, ENDPOINT)
 })
@@ -110,9 +114,9 @@ test('status checks the dev server, not production', async () => {
   calls.length = 0
   said = ''
   await runStatus({ cwd: PROJECT })
-  assert.ok(calls.some((c) => c.url === 'https://dev.sekura.ai/mcp' && c.method === 'GET'), 'the endpoint check')
+  assert.ok(calls.some((c) => c.url === 'https://dev.sekura.ai/mcp' && c.method === 'POST' && !c.tool && c.auth === `Bearer ${KEY}`), 'the endpoint check, with the key')
   assert.ok(calls.every((c) => c.url.startsWith(DEV)), calls.map((c) => c.url).join(', '))
-  assert.match(said, /https:\/\/dev\.sekura\.ai\/mcp answers and asks for a key/)
+  assert.match(said, /https:\/\/dev\.sekura\.ai\/mcp answers and takes your key/)
   assert.doesNotMatch(said, /https:\/\/sekura\.ai/)
 })
 
@@ -167,6 +171,35 @@ test('SEKURA_API_KEY is never revoked, and --keep-login revokes nothing', async 
   await runUninstall({ yes: true, scope: 'user', cwd: PROJECT, keepSkill: true, keepLogin: true })
   assert.ok(!calls.some((c) => c.url.includes('/oauth/revoke')))
   assert.equal(savedKeys().length, 1)
+})
+
+test('the key the coding tools were given stays recorded through a sign-out and a new sign-in, and uninstall revokes it', async () => {
+  const TOOL_KEY = 'sek_live_ToolKeyForTests0123456789TOOL'
+  const NEXT_KEY = 'sek_live_NextKeyForTests0123456789NEXT'
+  rmSync(credentialsPath(), { force: true })
+  mkdirSync(join(HOME, '.config', 'sekura'), { recursive: true })
+  writeFileSync(credentialsPath(), JSON.stringify({ current: ENDPOINT, keys: { [ENDPOINT]: { key: KEY, createdAt: '2026-11-27T10:00:00Z' } } }))
+  assert.equal(savedCredentials().key, KEY, 'a 0.4.2 file reads as before')
+  assert.equal(savedCredentials().kind, undefined)
+  assert.equal(readToolKey(), null)
+  saveKey(KEY, 'dev@example.test', 'cli')
+  assert.equal(saveToolKey(TOOL_KEY), true)
+  assert.equal(stored().keys[ENDPOINT].toolKey, TOOL_KEY)
+  assert.equal(stored().keys[ENDPOINT].kind, 'cli')
+  assert.equal(forgetKey(), true)
+  assert.equal(readKey(), null, 'signed out')
+  assert.equal(readToolKey(), TOOL_KEY, 'the tools\' key is still recorded')
+  assert.deepEqual(savedKeys().map((k) => [k.endpoint, k.key]), [[ENDPOINT, TOOL_KEY]])
+  saveKey(NEXT_KEY, 'dev@example.test', 'cli')
+  assert.equal(stored().keys[ENDPOINT].toolKey, TOOL_KEY, 'a new sign-in takes the recorded key back')
+  assert.equal(stored().tools, undefined)
+  assert.equal(forgetKey(), true)
+  calls.length = 0
+  said = ''
+  await runUninstall({ yes: true, scope: 'user', cwd: PROJECT, keepSkill: true })
+  assert.deepEqual(calls.filter((c) => c.url === `${DEV}/oauth/revoke`).map((c) => c.form.token), [TOOL_KEY])
+  assert.ok(!existsSync(credentialsPath()))
+  assert.ok(!said.includes(TOOL_KEY))
 })
 
 /** ENDPOINT as a fresh CLI would read it, with this credentials file and no SEKURA_ENDPOINT. */

@@ -1,75 +1,124 @@
 # sekura
 
-Connect your coding tool to [Sekura](https://sekura.ai) in one command.
+Set up [Sekura](https://sekura.ai) and scan your GitHub repositories from the terminal, and connect your coding tools in the same run.
 
 ```bash
-npx sekura@latest init
+npx sekura@latest
 ```
 
-Sekura is an AI red team as a service: it scans a GitHub repository you have granted it, exploits what it finds to prove each finding, and delivers a report. Its MCP server is remote, at `https://sekura.ai/mcp`, so this package runs no server. It writes that address into the coding tools on your machine and installs a skill that teaches the agent the quote-then-confirm rule. Then it finishes getting started right in the terminal: it signs you in once, waits while you accept the Terms and install the GitHub App, and lets you pick a repository. When you open your coding tool, Sekura already works.
+Sekura is an AI red team as a service: it scans a GitHub repository you have granted it, exploits what it finds to prove each finding, and delivers a report. One run of `npx sekura@latest` takes a new person from nothing to a finished first scan: it signs you in with a GitHub code, shows you the Terms to accept, opens the Sekura GitHub App install on github.com, lets you pick a repository, quotes the first scan, and, once you agree, starts it, follows it and saves the report. The only browser pages are github.com (approve the code, install the App) and Stripe (enter a card, when a scan is paid).
 
-`npx sekura@latest` on its own runs `init` too.
+It also writes Sekura's remote MCP server (`https://sekura.ai/mcp`) into the coding tools on your machine and installs a skill that teaches the agent the quote-then-confirm rule, so the same account works from Claude Code, Cursor, Codex and the rest. This package runs no server.
 
-## What `init` does
+Every step is read from your account, so a second run carries on where the first one stopped.
 
-1. **Detects** the tools on this machine: Claude Code, Cursor, GitHub Copilot in VS Code, OpenAI Codex, Kiro, Cline, Zed, Antigravity, OpenCode, JetBrains Junie, Factory Droid, Tabnine, Devin and Goose.
-2. **Asks one question**, with every detected tool, your user configuration, the skill and the sign-in as the defaults: `Connect Claude Code, Cursor and OpenAI Codex for every project, with the skill, and sign in to Sekura?` Answer **Yes**, **No**, or **Edit** to choose the tools, every project or this project only, the skill, and the sign-in one by one. A flag answers its own question and skips it.
-3. **Shows the plan** before anything happens: each file and the exact entry, or the tool's own command. The key isn't there yet, so the plan shows `Authorization: Bearer <your key, after sign-in>` where it will go (a key you already have is shown as `sek_live_…abcd`). Then it asks **Apply?**
-4. **Signs you in** once you've said yes. You sign in with GitHub on sekura.ai and approve, and the CLI receives a Sekura key. On a machine whose browser is somewhere else (over SSH, in a devcontainer or Codespace, with `--device`, or when no browser opens), it prints a code instead: open `https://sekura.ai/connect/device` on any device and enter it. If the sign-in doesn't finish, the same plan is applied without a key, and each tool signs in the first time it uses Sekura.
-5. **Applies** the plan with the key in it, one step at a time, and says what each step did. Files that are not plain JSON (Zed's `settings.json` with comments, for one) are never rewritten; you are shown the lines to add instead. Codex and Devin can't take a key in their configuration, so the CLI runs their own `mcp login`; since your browser is already signed in, that's one click.
-6. **Checks** that the Sekura server answers.
-7. **Gets you to a first scan**:
-   - If your account still needs the Terms or email verification, it opens sekura.ai and carries on by itself once they are done.
-   - If nothing can be scanned yet, or the repository in the current folder isn't covered, it offers to open the GitHub App install and carries on by itself once the repository shows up.
-   - It lets you pick a repository, with the current folder's first.
+## Which Sekura servers do this today
 
-   Each wait shows a one-line spinner, stops after five minutes, and Enter skips it.
-8. **Tells you the next step in each tool**, such as "Cursor: restart Cursor (or reload MCP servers in Settings → MCP)" or "Claude Code: start a new Claude Code session, then type /sekura", and what to type to scan, such as `/sekura scan owner/repo` (`/sekura help` lists every command).
+The GitHub-code sign-in, the Terms in the terminal, the report download and a free first scan started from the terminal need a Sekura server with CLI onboarding switched on. Today that is `dev.sekura.ai`. Against `sekura.ai` the CLI notices the server does not offer the new sign-in and uses the Sekura-page sign-in instead: you approve on a Sekura page, the Terms and the GitHub App are finished on Sekura pages the CLI opens and waits on, `report` and `billing --open` give you a link, and a first scan is quoted at its price. `--legacy-login` asks for that sign-in on any server. Every other command works the same on both.
 
-Every scan you then ask for in your coding tool is quoted first, with the price and the authorization wording, and starts only after you agree.
+## What a first run does
 
-## Paying from your coding tool
+1. **Detects** the tools on this machine: Claude Code, Cursor, GitHub Copilot in VS Code, OpenAI Codex, Kiro, Cline, Zed, Antigravity, OpenCode, JetBrains Junie, Factory Droid, Tabnine, Devin and Goose. With none found it says how to name one (`--tools`) and carries on with your account.
+2. **Asks one question**, with every detected tool, your user configuration, the skill and the sign-in as the defaults: `Connect Claude Code, Cursor and OpenAI Codex for every project, with the skill, and sign in to Sekura?` Answer **Yes**, **No**, or **Edit** to choose each one. A flag answers its own question and skips it.
+3. **Shows the plan** before anything happens: each file and the exact entry, or the tool's own command, with `Authorization: Bearer <your key, after sign-in>` where the key will go (a key you already have is shown as `sek_live_…abcd`). Then it asks **Apply?**
+4. **Signs you in.** It prints a code, copies it to your clipboard and opens `github.com/login/device`; you enter the code and approve. Over SSH, in a container, or with `--no-browser`, it prints the address instead of opening it. If the sign-in does not finish, nothing is written and the run stops with exit code 4.
+5. **Writes the tool entries and the skill**, one step at a time, saying what each did. Your tools get a key of their own (see Your keys). Files that are not plain JSON (Zed's `settings.json` with comments, for one) are never rewritten; you are shown the lines to add. Codex and Devin cannot take a key in their configuration, so the CLI prints the one command that signs each in (`codex mcp login sekura`, `devin mcp login sekura`).
+6. **Checks** that the Sekura server answers and takes your key.
+7. **The Terms.** It prints the consent sentence and links to the documents, then asks **I accept** or **Not now**, and whether you want product emails. Nothing is accepted for you: `--yes` skips this step.
+8. **The GitHub App.** If Sekura cannot scan anything yet, or not the repository in this folder, it opens the install page on github.com and carries on by itself once the repository shows up. Enter skips the wait.
+9. **A repository.** This folder's GitHub remote first, otherwise your pick. It is saved as the default for `scan` and `plan`.
+10. **A first scan**, when the account has none yet. The quote is printed as Sekura gives it, with the authorization wording and the price, and nothing starts until you agree. On a server with CLI onboarding, a new account's free first scan is started here, in the terminal, at no charge; otherwise Stripe Checkout opens and the CLI waits for the payment. Then it follows the scan (Enter stops watching; the scan carries on), prints the findings by severity and saves the report as `sekura-report-<scan-id>.html`.
+11. **Says what is next in each tool**, such as "Claude Code: start a new Claude Code session, then type /sekura", and how to scan again from the terminal.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `sekura`, `sekura init` | The first run above. |
+| `login`, `logout` | Sign in with a GitHub code and give your connected tools their key; `logout` revokes the sign-in key on Sekura and forgets it here. |
+| `status` (alias `account`) | Your account (sign-in, Terms, email, GitHub App, repositories, plans, cards) and which tools here are connected. |
+| `doctor` | The same checklist, with the command to run for each thing that is not ready. Exits 4 when signed out, 5 when the account is not ready. |
+| `terms` | Show the Terms and accept them. `--json` prints the version and text hash. |
+| `repos [--add]` | The repositories Sekura can scan; `--add` opens the GitHub App install and waits for the new ones. |
+| `scan [repo]` | Quote, agree, start, follow, findings, report. `--no-watch` returns once it has started. |
+| `scan show <id> [--watch]`, `scan cancel <id>` | One scan's status and findings; cancel inside its cancel window, shown first. |
+| `scans` | Your scans and their status. |
+| `findings <id>`, `report <id>` | A scan's findings; the report saved to a file (`-o` names it, `--open` opens it). |
+| `plans` | Repositories on a monthly plan. |
+| `plan start [repo]` | Start a monthly plan: `--tier weekly` (Weekly) or `--tier frequent` (More frequently), with `--weekday`, `--every`, `--time`, `--tz` or `--on-demand`. |
+| `plan schedule [repo]`, `plan run [repo]`, `plan cancel [repo]` | Change when a plan runs, run its next scan now, end it. Each is shown first. |
+| `billing [--open]` | Your saved cards, masked, and your active plans. `--open` opens Stripe to add or change a card and waits for the change. |
+| `pay [link] --plan <id>` | Open a Checkout link from a quote and wait for the payment; `--abandon --plan <id>` cancels a pending one. |
+| `uninstall` | Remove the entries, the skill and the guidance block, and revoke the saved keys. |
+
+`[repo]` is `owner/repo`. Left out, it is your saved default, then this folder's GitHub remote.
+
+## Rules every command follows
+
+- **Quote, shown, agree, start.** Anything that starts, changes or cancels something first prints what Sekura will do, with the authorization wording and the price exactly as the server gives them, and asks. No is exit code 3 and changes nothing.
+- **Without a terminal** (an agent, a script, CI) there are two ways, and no third:
+  - `--quote` prints the quote, saves it for 15 minutes and starts nothing; `--confirm <quoteId>` then starts exactly that quote. This is how an agent starts something: quote, show the person, confirm after their yes.
+  - `--yes --max-price <usd>` agrees to a quote at or under that price. `--yes` alone never starts anything paid or authorized: it exits 6.
+- **`--card`** picks the saved card to charge: `default`, its last four digits, or its id. Without a saved card, the payment is a Stripe Checkout page.
+- **`--json`** on read commands and on `--quote` puts the data on stdout and nothing else there; everything said to a person goes to stderr.
+- **`--no-browser`** prints links instead of opening them.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done. |
+| 1 | An error. |
+| 2 | Stopped waiting (you pressed Enter, or the wait ran out); what was started carries on. |
+| 3 | Declined: you said no, closed Checkout unpaid, or the price was above `--max-price`. |
+| 4 | Not signed in. |
+| 5 | The account is not ready: the Terms, the email address or the GitHub App. `sekura doctor` says which. |
+| 6 | Agreement is needed and there is no terminal to give it in. |
+| 7 | A payment needs a browser and none can be opened here. |
+
+## Paying
 
 The quote lists how you can pay:
 
-- **A saved card**, shown only by brand and last four (`Visa •••• •••• •••• 4242`). Pick one and it is charged right there, with no browser: `Charged $10 to Visa ending 4242`, then the scan id and link.
-- **Pay with a Checkout link.** The agent runs `npx sekura@latest pay "<link>" --plan <id>`, which opens Stripe Checkout in your default browser and waits. When the payment lands, the same session shows the scan id and link. Your first payment is always made this way, and the card you use is saved for next time.
-- **Change payment method.** The agent runs `npx sekura@latest billing --open`, which opens the page where you add or change a card, then shows the updated list.
+- **A saved card**, shown only by brand and last four (`Visa •••• •••• •••• 4242`). Pick one and it is charged right there, with no browser.
+- **Stripe Checkout.** The CLI opens the page and waits; when the payment lands it shows the scan id and follows the scan. Your first payment is always made this way, and the card you use is saved for next time.
+- **Change a card** with `sekura billing --open`.
 
-Nothing is charged without a quote and your yes, and only the card you pick is charged.
+From a coding tool the agent does the same through the MCP tools, running `npx sekura@latest pay "<link>" --plan <id>` for a Checkout link. Nothing is charged without a quote and your yes, and only the card you pick is charged.
 
-## Flags
+## Flags of `init`
 
 | Flag | What it does |
 |---|---|
-| `-y, --yes` | No questions: every detected tool, user scope, the skill, and the key in `SEKURA_API_KEY` or the one `sekura login` saved. Signs in nowhere. |
+| `-y, --yes` | No questions: every detected tool, user scope, the skill, and the key in `SEKURA_API_KEY` or the one `sekura login` saved. Signs in nowhere, accepts no Terms and starts no scan. |
 | `--tools <ids>` | Only these, comma-separated: `claude`, `cursor`, `copilot`, `codex`, `kiro`, `cline`, `zed`, `antigravity`, `opencode`, `jetbrains`, `factory`, `tabnine`, `devin`, `goose`. |
 | `--scope <user\|project>` | `user` (every project, the default) or `project` (this directory). |
 | `--no-skill` | The MCP server only: no skill, no guidance block. |
-| `--no-login` | No sign-in here; each tool opens a sekura.ai sign-in page the first time it uses Sekura. This is how 0.1.x worked. |
-| `--device` | Sign in with a code on another device. The default over SSH (`SSH_CONNECTION`, `SSH_TTY`), in Codespaces, devcontainers (`REMOTE_CONTAINERS`) and Gitpod. `sekura login` takes it too. |
+| `--no-login` | No sign-in and no account step here; each tool opens a Sekura sign-in the first time it uses Sekura. |
+| `--no-scan` | Stop after the repository; no first scan is offered. |
+| `--no-browser` | Print links instead of opening them. |
+| `--legacy-login` | Sign in on a Sekura page instead of with a GitHub code. `--device` then uses a code on another device, the default over SSH (`SSH_CONNECTION`, `SSH_TTY`), in Codespaces, devcontainers (`REMOTE_CONTAINERS`) and Gitpod. |
 | `--dry-run` | Show the plan and change nothing. Never signs in and needs no key. |
-| `--no-verify` | Don't check that the Sekura server answers. |
+| `--no-verify` | Do not check that the Sekura server answers. |
 | `--endpoint <url>` | Use another Sekura server instead of `https://sekura.ai`, such as `https://dev.sekura.ai` or a local one at `http://127.0.0.1:8787`. The same as setting `SEKURA_ENDPOINT`. Works with every command. |
 
-Project scope never writes the key, because project files get committed.
+Without a terminal and without `--yes`, `init` shows the plan and writes nothing. Project scope never writes a key, because project files get committed.
 
 ```bash
-npx sekura@latest                       # the same as init
+npx sekura@latest                       # set up and scan; the same as init
 npx sekura@latest init --yes            # every detected tool, user scope, with the skill, no questions
 npx sekura@latest init --dry-run        # show the plan and change nothing
 npx sekura@latest init --scope project  # this project only: .mcp.json, .cursor/mcp.json, AGENTS.md …
-npx sekura@latest init --tools claude,cursor --no-skill
-npx sekura@latest init --no-login       # no sign-in here; each tool signs in on first use
-npx sekura@latest init --device         # sign in with a code, for a terminal on another machine
-npx sekura@latest login                 # sign in again, give connected tools the key, pick a repository
-npx sekura@latest status                # what is connected (asking Codex, Droid, Devin and Tabnine their own list), and who is signed in
-npx sekura@latest billing               # your saved cards, masked, and your active plans; --open to change the cards
-npx sekura@latest pay "<checkout link>" --plan <id>   # open Checkout and wait for the payment
-npx sekura@latest logout                # forget the saved key
-npx sekura@latest uninstall             # remove the entries, the skill and the guidance block; revoke and delete the saved key
+npx sekura@latest init --tools claude,cursor --no-skill --no-scan
+npx sekura@latest doctor                # what is still missing before a scan can start
+npx sekura@latest scan owner/repo       # quote, agree, start, follow, report
+npx sekura@latest scan owner/repo --quote --json        # for an agent: the quote and its id, nothing started
+npx sekura@latest scan owner/repo --confirm q_abc123    # start exactly that quote
+npx sekura@latest plan start owner/repo --tier weekly --weekday monday --time 09:00
+npx sekura@latest report <scan-id> -o report.html
+npx sekura@latest billing --open        # add or change a card on Stripe
+npx sekura@latest logout                # revoke the sign-in key and forget it here
+npx sekura@latest uninstall             # remove the entries, the skill and the guidance block; revoke the saved keys
 SEKURA_API_KEY=sek_live_… npx sekura@latest init --yes   # unattended, with a key from Settings
-npx sekura@latest billing --endpoint https://dev.sekura.ai   # against another Sekura server, for testing
+npx sekura@latest --endpoint https://dev.sekura.ai       # against another Sekura server
 ```
 
 ## Another Sekura server
@@ -81,7 +130,7 @@ SEKURA_ENDPOINT=https://dev.sekura.ai npx sekura@latest init
 npx sekura@latest init --endpoint http://127.0.0.1:8787
 ```
 
-The address must be `https://`, or `http://` for `127.0.0.1` or `localhost` only (use `127.0.0.1` for a local server), with or without `/mcp` at the end. The default is `https://sekura.ai`. Each server's key is kept under that server's address in `credentials.json`, and a key saved for one server is never sent to another. After a sign-in on another server, a run without the override stays on that server (see Your key); run `sekura init --endpoint https://sekura.ai` to point your tools back at `https://sekura.ai`.
+The address must be `https://`, or `http://` for `127.0.0.1` or `localhost` only (use `127.0.0.1` for a local server), with or without `/mcp` at the end. The default is `https://sekura.ai`. Each server's key is kept under that server's address in `credentials.json`, and a key saved for one server is never sent to another. After a sign-in on another server, a run without the override stays on that server (see Your keys); run `sekura init --endpoint https://sekura.ai` to point your tools back at `https://sekura.ai`.
 
 ## What it writes
 
@@ -107,17 +156,24 @@ The skill goes to `~/.agents/skills/sekura/SKILL.md` and, when Claude Code is pr
 - Every other server, setting and file. The installer sets one key, `sekura`, and reads nothing else.
 - Your source code isn't read or uploaded by this installer.
 
-## Your key
+## Your keys
 
-Signing in creates one Sekura key, named "Sekura CLI (your computer's name)", whichever way you signed in (browser or code). The CLI saves it in `~/.config/sekura/credentials.json` (under `$XDG_CONFIG_HOME` when that is set) and writes it as an `Authorization: Bearer` header into each tool's user configuration. The key is stored in plain text. Every file the CLI writes it into, its own and each tool's, is set to mode 0600 (readable by you only), and `~/.config/sekura` to 0700; a tool that later rewrites its own file may set its own mode. On Windows the files keep the permissions of your user folder. The key never appears on a command line: for Claude Code it is written into `~/.claude.json` rather than passed to `claude mcp add`. `SEKURA_API_KEY` in the environment is used instead of the saved file when it is set. Nothing printed ever shows the whole key.
+Signing in with a GitHub code creates two Sekura keys:
 
-- **One key per Sekura server.** A rerun of `init` or `login` uses the saved key while Sekura still takes it, so it makes no new one. A key for `dev.sekura.ai` is kept beside the one for `sekura.ai` in the same file, and neither replaces the other.
+- **The CLI's own key**, named "Sekura CLI (your computer's name)". It carries the `cli` scope, which only this sign-in grants and which is what lets the terminal accept the Terms, download a report and manage cards. It stays in `~/.config/sekura/credentials.json` (under `$XDG_CONFIG_HOME` when that is set) and is never written into a coding tool.
+- **Your tools' key**, named "Sekura CLI (your computer's name) tools", with read and write only. It is the one written as an `Authorization: Bearer` header into each tool's user configuration, and it is recorded beside the CLI's key so it can be revoked later.
+
+With the Sekura-page sign-in (`--legacy-login`, or a server without CLI onboarding) there is one key, used for both.
+
+The keys are stored in plain text. Every file the CLI writes one into, its own and each tool's, is set to mode 0600 (readable by you only), and `~/.config/sekura` to 0700; a tool that later rewrites its own file may set its own mode. On Windows the files keep the permissions of your user folder. A key never appears on a command line: for Claude Code it is written into `~/.claude.json` rather than passed to `claude mcp add`. `SEKURA_API_KEY` in the environment is used instead of the saved key when it is set. Nothing printed ever shows a whole key. Any program running as you can read these files, a coding agent with a shell included; the `cli` scope keeps the account steps away from tools that only speak MCP, not from your own machine.
+
+- **One sign-in per Sekura server.** A rerun of `init` or `login` uses the saved keys while Sekura still takes them, so it makes no new ones. Keys for `dev.sekura.ai` are kept beside the ones for `sekura.ai` in the same file, and neither replaces the other.
 - **The server follows the key.** Without `SEKURA_ENDPOINT` or `--endpoint`, the CLI talks to the server your saved key is from, and every link it prints is on that server. It says so when that is not `sekura.ai`.
-- **Codex and Devin** sign in with keys of their own, and each `mcp login` makes a new one. The CLI skips it when the tool's own list already shows it signed in (Codex shows this).
-- **See or revoke it** at [sekura.ai/app/settings](https://sekura.ai/app/settings) → Agents and API keys. Revoking it there ends it everywhere at once; run `sekura login` for a new one.
-- **`sekura logout`** removes the saved copy. Tools that were given the key keep it.
-- **`sekura uninstall`** removes the entries (with their key), the skill and the guidance block. Then it revokes the saved key on the server that made it, and deletes the saved copy. If that server cannot revoke a key from the CLI, it tells you which key to revoke in Settings. `SEKURA_API_KEY` is never revoked: it is a key you made. `--keep-login` keeps the saved key, and revokes nothing.
-- **`--no-login`** writes no key anywhere, as 0.1.x did.
+- **Codex and Devin** sign in with keys of their own; the CLI prints the command and runs nothing.
+- **See or revoke a key** at [sekura.ai/app/settings](https://sekura.ai/app/settings) → Agents and API keys. Revoking one there ends it everywhere at once; run `sekura login` for a new one.
+- **`sekura logout`** revokes the CLI's own key on Sekura and removes it here. Your tools keep their key, which stays recorded so `uninstall` can revoke it. With a single Sekura-page key, `logout` only removes the saved copy, because your tools are using it.
+- **`sekura uninstall`** removes the entries (with their key), the skill and the guidance block. Then it revokes your tools' key and the CLI's key on the server that made them, and deletes the saved copies. If that server cannot revoke a key from the CLI, it tells you which key to revoke in Settings. `SEKURA_API_KEY` is never revoked: it is a key you made. `--keep-login` keeps the saved keys, and revokes nothing.
+- **`--no-login`** writes no key anywhere.
 
 Review before running: the source is this repository, the package is [`sekura` on npm](https://www.npmjs.com/package/sekura), and `--dry-run` prints every write the wizard would make.
 

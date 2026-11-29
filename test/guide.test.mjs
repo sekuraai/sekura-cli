@@ -19,7 +19,9 @@ delete process.env.SEKURA_API_KEY
 const { TOOLS, PENDING_KEY, nextStep, NEXT, toolById } = await import('../dist/catalogue.js')
 const { buildPlan, describeStep, applyStep } = await import('../dist/plan.js')
 const { waitFor } = await import('../dist/ui.js')
-const { waitForAccount, waitForRepository } = await import('../dist/guide.js')
+const { ensureRepository, ensureTerms, readiness } = await import('../dist/steps.js')
+const { defaultRepository, setDefaultRepository } = await import('../dist/state.js')
+const { Exit, EXIT } = await import('../dist/exit.js')
 const { runInit, summary } = await import('../dist/commands/init.js')
 
 const FAST = { intervalMs: 5, timeoutMs: 400, skipOnEnter: false }
@@ -49,29 +51,61 @@ test('waitFor asks until yes, and gives up at the timeout', async () => {
   assert.equal(await waitFor('x', async () => { if (++m < 2) throw new Error('blip'); return true }, FAST), 'done', 'a failed ask is asked again')
 })
 
-test('the account wait continues as soon as the Terms and the email are done', async () => {
-  const calls = sekura({ getAccount: [{ termsAccepted: false, emailVerified: true }, { termsAccepted: true, emailVerified: false }, { termsAccepted: true, emailVerified: true }] })
-  const s = { key: KEY, account: { termsAccepted: false } }
-  assert.equal(await waitForAccount(s, FAST), true)
-  assert.equal(calls.length, 3)
-  assert.equal(s.account.termsAccepted, true)
+const cliSession = (account = null) => ({ key: KEY, account, kind: 'cli', fresh: false })
+const none = { installations: [], installUrl: 'https://github.com/apps/sekura/installations/new?state=signed' }
+const one = { installations: [{ account: 'acme', repositories: [{ fullName: 'acme/web' }] }] }
+const two = { installations: [{ account: 'acme', repositories: [{ fullName: 'acme/web' }, { fullName: 'acme/API' }, { fullName: 'acme/empty', empty: true }] }] }
+
+test('without a terminal the repository step takes the only one, saves it as the default, and never guesses between several', async () => {
+  setDefaultRepository(null)
+  sekura({ getAccount: [{ termsAccepted: true }], listRepositories: [one] })
+  assert.equal(await ensureRepository(cliSession(), { interactive: false, soft: true, cwd: PROJECT }), 'acme/web')
+  assert.equal(defaultRepository(), 'acme/web')
+  sekura({ getAccount: [{ termsAccepted: true }], listRepositories: [two] })
+  assert.equal(await ensureRepository(cliSession(), { interactive: false, soft: true, cwd: PROJECT }), 'acme/web', 'the saved default')
+  assert.equal(await ensureRepository(cliSession(), { interactive: false, soft: true, cwd: PROJECT, repo: 'acme/api' }), 'acme/API', 'named, matched without regard to case')
+  setDefaultRepository(null)
+  assert.equal(await ensureRepository(cliSession(), { interactive: false, soft: true, cwd: PROJECT, save: false }), null, 'two to choose from and nothing to choose by')
+  assert.equal(defaultRepository(), null)
+  await assert.rejects(ensureRepository(cliSession(), { interactive: false, cwd: PROJECT, repo: 'acme/empty' }), (e) => e instanceof Exit && e.code === EXIT.accountNotReady && /empty/.test(e.message))
 })
 
-test('the GitHub App wait continues when the wanted repository appears, or any when there were none', async () => {
-  const none = { installations: [] }
-  const other = { installations: [{ account: 'acme', repositories: [{ fullName: 'acme/web' }] }] }
-  const both = { installations: [{ account: 'acme', repositories: [{ fullName: 'acme/web' }, { fullName: 'acme/API' }] }] }
-  sekura({ listRepositories: [none, other] })
-  const any = await waitForRepository({ key: KEY, account: null }, null, FAST)
-  assert.equal(any.found, true)
-  assert.deepEqual(any.repos.map((r) => r.fullName), ['acme/web'])
-  sekura({ listRepositories: [other, other, both] })
-  const want = await waitForRepository({ key: KEY, account: null }, 'acme/api', FAST)
-  assert.equal(want.found, true, 'matched without regard to case')
-  sekura({ listRepositories: [other] })
-  const gone = await waitForRepository({ key: KEY, account: null }, 'acme/api', { ...FAST, timeoutMs: 40 })
-  assert.equal(gone.found, false)
-  assert.equal(gone.repos.length, 1, 'the last listing is still returned')
+test('with no installation the repository step gives the github.com install link, and stops with exit 5 unless told to carry on', async () => {
+  let said = ''
+  const write = process.stderr.write.bind(process.stderr)
+  process.stderr.write = (t, ...rest) => { said += String(t); return write(t, ...rest) }
+  sekura({ getAccount: [{ termsAccepted: true }], listRepositories: [none] })
+  assert.equal(await ensureRepository(cliSession(), { interactive: false, soft: true, cwd: PROJECT }), null)
+  process.stderr.write = write
+  assert.match(said, /Install it and choose repositories at https:\/\/github\.com\/apps\/sekura\/installations\/new\?state=signed/)
+  await assert.rejects(ensureRepository(cliSession(), { interactive: false, cwd: PROJECT }), (e) => e instanceof Exit && e.code === EXIT.accountNotReady)
+})
+
+test('accepted Terms need no step; unaccepted Terms without a terminal are exit 6, or one line when told to carry on', async () => {
+  globalThis.fetch = async () => { throw new Error('accepted Terms ask Sekura nothing') }
+  assert.equal(await ensureTerms(cliSession({ termsAccepted: true }), { interactive: false }), 'current')
+  globalThis.fetch = async (url) => {
+    assert.ok(String(url).endsWith('/api/cli/v1/terms'), String(url))
+    return new Response(JSON.stringify({ ok: true, state: 'none', version: '3', text: 'I agree to the Sekura Terms of Service.', textHash: 'abc', marketingText: 'Send me product news.', documents: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  await assert.rejects(ensureTerms(cliSession({ termsAccepted: false }), { interactive: false }), (e) => e instanceof Exit && e.code === EXIT.agreementRequired)
+  assert.equal(await ensureTerms(cliSession({ termsAccepted: false }), { interactive: false, soft: true }), 'needed')
+})
+
+test('readiness is read from the account: signed out, Terms to accept, then ready', async () => {
+  const out = await readiness(null, { cwd: PROJECT })
+  assert.equal(out.signedIn, false)
+  assert.deepEqual(out.checks.find((c) => c.id === 'signIn'), { id: 'signIn', label: 'Signed in', state: 'todo', detail: 'not signed in here', fix: 'npx sekura@latest login', required: true })
+  sekura({ getAccount: [{ email: 'dev@example.test', termsAccepted: false, emailVerified: true }], listRepositories: [one], getPlans: [{ plans: [] }], getBilling: [{ cards: [] }] })
+  const todo = await readiness(KEY, { cwd: PROJECT })
+  assert.equal(todo.signedIn, true)
+  assert.equal(todo.ready, false)
+  assert.equal(todo.checks.find((c) => c.id === 'terms').fix, 'npx sekura@latest terms')
+  assert.deepEqual(todo.repositories, ['acme/web'])
+  sekura({ getAccount: [{ email: 'dev@example.test', termsAccepted: true, emailVerified: true }], listRepositories: [one], getPlans: [{ plans: [] }], getBilling: [{ cards: [] }] })
+  const ready = await readiness(KEY, { cwd: PROJECT })
+  assert.equal(ready.ready, true)
+  assert.deepEqual(ready.checks.filter((c) => c.required).map((c) => c.state), ['ready', 'ready', 'ready', 'ready', 'ready'])
 })
 
 test('the one question says what will happen', () => {
@@ -110,7 +144,7 @@ test('every tool has a next step; one with nothing specific gets the plain line'
   assert.equal(nextStep(toolById('tools-jetbrains')), NEXT('JetBrains Junie'))
 })
 
-test('nothing the CLI ships mentions a free scan', () => {
+test('the CLI offers no free scan in its own words: only a quote from Sekura can say one is free', () => {
   const dist = new URL('../dist/', import.meta.url)
   const files = readdirSync(dist, { recursive: true }).filter((f) => String(f).endsWith('.js'))
   assert.ok(files.length > 5)

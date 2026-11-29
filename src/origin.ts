@@ -33,8 +33,14 @@ export function endpointFromArgv(argv: string[]): string | null {
   return null
 }
 
-export const COMMANDS = ['init', 'login', 'status', 'uninstall', 'logout', 'pay', 'billing', 'help'] as const
-const VALUE_OPTIONS = new Set([ENDPOINT_FLAG, '--tools', '--scope', '--plan', '--timeout'])
+export const COMMANDS = [
+  'init', 'login', 'logout', 'status', 'account', 'doctor', 'terms', 'repos',
+  'scan', 'scans', 'findings', 'report', 'plans', 'plan', 'billing', 'pay', 'uninstall', 'help',
+] as const
+const VALUE_OPTIONS = new Set([
+  ENDPOINT_FLAG, '--tools', '--scope', '--plan', '--timeout', '--terms-version', '--text-hash',
+  '--confirm', '--max-price', '--card', '--output', '-o', '--limit', '--tier', '--weekday', '--every', '--time', '--tz',
+])
 
 export function unknownCommand(argv: string[]): string | null {
   for (let i = 0; i < argv.length; i++) {

@@ -9,9 +9,9 @@ argument-hint: "[help | repos | scan <owner/repo> | scans | scan-status <scan> |
 Sekura is an AI red team as a service. It scans a GitHub repository the user has
 granted it, exploits what it finds to prove each finding, and delivers a report.
 The `sekura` MCP server (https://sekura.ai/mcp) exposes it to this tool. Signing in is the
-user's GitHub login on sekura.ai: if a tool answers that the user is signed out,
+user's GitHub login: if a tool answers that the user is signed out,
 tell them to run `npx sekura@latest login` in a terminal (it signs in once and
-gives every tool the key), or to run `/mcp`, choose `sekura`, and approve in the
+gives every tool a key), or to run `/mcp`, choose `sekura`, and approve in the
 browser.
 
 ## Commands
@@ -22,8 +22,8 @@ the first word:
 - `help`, `-h`, `--help` or `?`: reply with the help text below exactly as written,
   and call no tool.
 - nothing: call `getAccount` and `listRepositories`, summarise who is signed in,
-  anything the account still needs on sekura.ai, and the repositories Sekura can
-  scan, then end with "Type `/sekura help` for commands."
+  anything the account still needs (see Setup, below), and the repositories
+  Sekura can scan, then end with "Type `/sekura help` for commands."
 - `repos`: `listRepositories`.
 - `scan <owner/repo>`: `quoteScan` for that repository (a one-time scan), then the two-step rule below.
 - `scans`: `listScans`.
@@ -44,9 +44,9 @@ the first word:
     (`schedule.kind` `daily`, `everyDays` 1, 2 or 3), or on demand. At most one scan
     a day.
   - On demand: `onDemand` true, keeping the plan's own `kind`, with `minute` and
-    `tz`. Nothing runs until the user asks; `runNow` starts each scan.
-- `schedule <owner/repo>`: `updateSchedule` for that repository with the schedule
-  the user gives; ask for one if they gave none.
+    `tz`. Nothing runs until the user asks; `quoteRunNow` then `runNow` starts each scan.
+- `schedule <owner/repo>`: `quoteSchedule` for that repository with the schedule
+  the user gives (ask for one if they gave none), then the two-step rule.
 - `plans`: `getPlans`. `billing`: `getBilling`.
 - anything else: treat the whole text as an ordinary request about Sekura.
 
@@ -74,21 +74,23 @@ Every scan and plan is quoted first (price and authorization) and started
 only after you say yes. Cancelling is shown first too.
 
 Setup, in a terminal:
-  npx sekura@latest login         sign in again, or pick another repository
-  npx sekura@latest status        what is connected on this machine
-  npx sekura@latest billing       your saved cards (--open to change them)
+  npx sekura@latest               sign in, the Terms, the GitHub App, a repository
+  npx sekura@latest doctor        what is still missing before a scan can start
+  npx sekura@latest terms         read and accept the Terms
+  npx sekura@latest repos --add   give the Sekura GitHub App more repositories
+  npx sekura@latest billing       your saved cards (--open to add or change one)
+  npx sekura@latest status        your account, and what is connected on this machine
 
-Add repositories: https://sekura.ai/app (the Sekura GitHub App)
 Documentation:    https://sekura.ai/connect/
 Support:          support@sekura.ai
 ```
 
 ## Tools
 
-The server has eighteen tools. Read, change nothing, no confirmation:
+The server has twenty tools. Read, change nothing, no confirmation:
 
 - `getAccount`: who is signed in, whether the Terms are accepted and the email verified, where the Sekura GitHub App is installed, and what is billed. Call it first.
-- `listRepositories`: the repositories the Sekura GitHub App is installed on.
+- `listRepositories`: the repositories the Sekura GitHub App is installed on. `refresh` true asks GitHub again, for an installation made a moment ago.
 - `listScans`, `getScan`, `getScanFindings`, `getReportLink`: scans, their status, their findings and the report.
 - `getPlans`, `getBilling`: the repositories on a monthly plan, and a billing summary without card numbers.
 
@@ -96,16 +98,13 @@ Quote, then confirm. The quote changes nothing and charges nothing:
 
 - `quoteScan` → `startScan`: a one-time scan of one repository.
 - `quoteAlways` → `startAlways`: a monthly plan (Weekly or More frequently) for one repository.
+- `quoteSchedule` → `updateSchedule`: change when a repository on a monthly plan is scanned. It charges nothing.
+- `quoteRunNow` → `runNow`: run a monthly plan's next scan now: brought forward on a schedule, started on demand. It is one of the plan's own runs, so there is no charge. Over the plan's limit it is refused with the first day a scan may start; tell the user that day.
 
 Preview, then act. The preview cancels nothing:
 
 - `previewCancelScan` → `cancelScan`: stop a scan inside its five-minute window.
 - `previewCancelPlan` → `cancelPlan`: end a repository's monthly plan.
-
-One call, charges nothing:
-
-- `updateSchedule`: change when a repository on a monthly plan is scanned.
-- `runNow`: run a monthly plan's next scan now: brought forward on a schedule, started on demand. It is one of the plan's own runs, so there is no charge. Over the plan's limit it is refused with the first day a scan may start; tell the user that day.
 
 ## The two-step rule
 
@@ -135,8 +134,10 @@ Cancelling is the same: call `previewCancelScan` (with `scanId`) or
 user, and call `cancelScan` or `cancelPlan` with the same arguments only after
 they agree.
 
-`updateSchedule` and `runNow` take one call each and charge nothing; call them
-only when the user has asked for that change.
+Changing a schedule and running a plan's scan now are the same two steps:
+`quoteSchedule` or `quoteRunNow`, shown to the user, then `updateSchedule` or
+`runNow` with `confirmArguments` exactly as returned, which carry the `quoteId`.
+A `quoteId` holds for 15 minutes and for that account, plan and schedule only.
 
 ## Paying
 
@@ -178,17 +179,35 @@ Then:
 Nothing is charged without a quote and the user's yes, and only the card the user
 picked is charged.
 
+## The Sekura CLI
+
+The same operations are commands of `npx sekura@latest` in a terminal: `scan`,
+`scans`, `scan show`, `scan cancel`, `findings`, `report`, `plans`,
+`plan start`, `plan schedule`, `plan run`, `plan cancel`, `billing`, `terms`,
+`repos`, `doctor` and `status`. Prefer the MCP tools above. If you run the CLI
+for the user instead, the two-step rule is the same and has one form:
+
+1. Run the command with `--quote` (add `--json` to read it as data). It prints
+   the quote and a quote id, and starts nothing.
+2. Show the quote to the user as it stands and ask whether they agree.
+3. Only after their yes, run the same command with `--confirm <quoteId>`.
+
+Never pass `--yes` to a command that starts, changes or cancels anything, and
+never accept the Terms for the user: `npx sekura@latest terms` is theirs to run.
+Exit code 4 means signed out, 5 that the account is not ready (Terms, email or
+the GitHub App), 6 that agreement is needed, 7 that a payment needs a browser.
+
 ## What to tell the user
 
-- Through this connection a scan is a one-time scan at the quoted price. Do not mention or offer any free scan.
+- Through these tools a scan is a one-time scan at the quoted price. Never offer or start a free scan through these tools. A new account's free first scan is started by the user themselves, in a terminal, with `npx sekura@latest`: say so when the user asks about it, and let them run it.
 - The plans a user can buy here: a one-time scan ($10), or a monthly plan for
   one repository, Weekly ($10 a month per repository) or More frequently ($25 a
   month per repository). The quote's price is the one that counts. There is no
   trial. Enterprise is quoted by Sekura: give no price or plan name for it.
-- When `getAccount` says the Terms or the email are not done, or the GitHub App is not installed, give the user the sekura.ai link it names; a scan cannot start before that.
+- When `getAccount` says the Terms are not accepted or the GitHub App is not installed, tell the user to run `npx sekura@latest` in a terminal (or `npx sekura@latest terms`, or `npx sekura@latest repos --add`), or give them the link it names; for an unverified email, give the link. A scan cannot start before that.
 - A scan can take a while. Offer `getScan` to check on it rather than polling in a loop.
 - Findings carry proof. When summarising, keep the evidence the finding gives; do not soften a severity.
-- Sekura scans only repositories the user has granted through the Sekura GitHub App. To add one: https://sekura.ai/app.
+- Sekura scans only repositories the user has granted through the Sekura GitHub App. To add one: `npx sekura@latest repos --add` in a terminal.
 
 Documentation for every tool and client: https://sekura.ai/connect/
 Support: support@sekura.ai

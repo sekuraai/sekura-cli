@@ -42,7 +42,7 @@ export type KeyKind = 'cli' | 'legacy'
 
 export type Credentials = { key: string; email?: string; createdAt: string; kind?: KeyKind; toolKey?: string }
 
-type Store = { current?: string; keys: Record<string, Credentials>; legacy?: Credentials }
+type Store = { current?: string; keys: Record<string, Credentials>; legacy?: Credentials; tools?: Record<string, string> }
 
 export { credentialsPath }
 
@@ -54,17 +54,21 @@ function readStore(): Store {
     if (valid(c)) return { keys: {}, legacy: c }
     const keys: Record<string, Credentials> = {}
     for (const [at, v] of Object.entries((c?.keys ?? {}) as Record<string, unknown>)) if (usableEndpoint(at) && valid(v)) keys[at] = v
-    return { current: typeof c?.current === 'string' ? c.current : undefined, keys }
+    const tools: Record<string, string> = {}
+    for (const [at, v] of Object.entries((c?.tools ?? {}) as Record<string, unknown>)) if (usableEndpoint(at) && typeof v === 'string' && v && !keys[at]) tools[at] = v
+    return { current: typeof c?.current === 'string' ? c.current : undefined, keys, ...(Object.keys(tools).length ? { tools } : {}) }
   } catch { return { keys: {} } }
 }
 
 function writeStore(s: Store): void {
   const p = credentialsPath()
-  if (!Object.keys(s.keys).length) { if (existsSync(p)) rmSync(p); return }
+  const tools = Object.fromEntries(Object.entries(s.tools ?? {}).filter(([at, t]) => t && !s.keys[at]))
+  const orphans = Object.keys(tools).length > 0
+  if (!Object.keys(s.keys).length && !orphans) { if (existsSync(p)) rmSync(p); return }
   if (!s.current || !s.keys[s.current]) s.current = Object.keys(s.keys)[0]
   mkdirSync(dirname(p), { recursive: true, mode: 0o700 })
   try { chmodSync(dirname(p), 0o700) } catch {}
-  writeFileSync(p, JSON.stringify({ current: s.current, keys: s.keys }, null, 2) + '\n', { mode: 0o600 })
+  writeFileSync(p, JSON.stringify({ current: s.current, keys: s.keys, ...(orphans ? { tools } : {}) }, null, 2) + '\n', { mode: 0o600 })
   try { chmodSync(p, 0o600) } catch { /* Windows */ }
 }
 
@@ -85,6 +89,7 @@ export function savedKeys(): (Credentials & { endpoint: string })[] {
   const s = readStore()
   const out = Object.entries(s.keys).map(([endpoint, c]) => ({ ...c, endpoint }))
   if (s.legacy) out.push({ ...s.legacy, endpoint: ENDPOINT })
+  for (const [endpoint, key] of Object.entries(s.tools ?? {})) if (!s.keys[endpoint]) out.push({ key, createdAt: '', kind: 'legacy', endpoint })
   return out
 }
 
@@ -92,7 +97,9 @@ export function saveKey(key: string, email?: string, kind?: KeyKind): string {
   const s = readStore()
   // A key in the old shape is filed under this server first, as 0.4.1 used it.
   if (s.legacy && s.legacy.key !== key && !s.keys[ENDPOINT]) s.keys[ENDPOINT] = s.legacy
-  s.keys[ENDPOINT] = { key, ...(email ? { email } : {}), createdAt: new Date().toISOString(), ...(kind ? { kind } : {}) }
+  const toolKey = s.keys[ENDPOINT]?.toolKey ?? s.tools?.[ENDPOINT]
+  s.keys[ENDPOINT] = { key, ...(email ? { email } : {}), createdAt: new Date().toISOString(), ...(kind ? { kind } : {}), ...(toolKey && toolKey !== key ? { toolKey } : {}) }
+  if (s.tools) delete s.tools[ENDPOINT]
   s.current = ENDPOINT
   delete s.legacy
   writeStore(s)
@@ -105,14 +112,20 @@ export function savedCredentials(endpoint = ENDPOINT): Credentials | null {
 }
 
 export function readToolKey(endpoint = ENDPOINT): string | null {
-  const t = readStore().keys[endpoint]?.toolKey
+  const s = readStore()
+  const t = s.keys[endpoint]?.toolKey ?? s.tools?.[endpoint]
   return typeof t === 'string' && t ? t : null
 }
 
 export function saveToolKey(toolKey: string | null, endpoint = ENDPOINT): boolean {
   const s = readStore()
   const c = s.keys[endpoint]
-  if (!c) return false
+  if (!c) {
+    if (toolKey || !s.tools?.[endpoint]) return false
+    delete s.tools[endpoint]
+    writeStore(s)
+    return true
+  }
   if (toolKey) c.toolKey = toolKey
   else delete c.toolKey
   writeStore(s)
@@ -143,6 +156,8 @@ export function forgetKey(endpoint = ENDPOINT): boolean {
     return true
   }
   if (!s.keys[endpoint]) return false
+  const kept = s.keys[endpoint].toolKey
+  if (kept && kept !== s.keys[endpoint].key) s.tools = { ...(s.tools ?? {}), [endpoint]: kept }
   delete s.keys[endpoint]
   if (s.current === endpoint) delete s.current
   writeStore(s)

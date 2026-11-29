@@ -92,7 +92,7 @@ export async function runLogout(): Promise<void> {
   }
   say(forgetKey() ? `${tick} Removed it from ${credentialsPath()}` : `${dot} No saved key at ${credentialsPath()}`)
   say(saved.kind === 'cli'
-    ? `  Your coding tools keep their own key until you run npx sekura@latest uninstall. To end it now: ${KEYS_PAGE}.`
+    ? `  Your coding tools keep their own key, which stays recorded here so that npx sekura@latest uninstall can revoke it. To end it now: ${KEYS_PAGE}.`
     : `  Tools that were given the key keep it until you run npx sekura@latest uninstall. To end it everywhere: ${KEYS_PAGE}.`)
   say()
 }
