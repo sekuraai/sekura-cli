@@ -257,11 +257,21 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   let repos = repositoriesOf(list)
   const covered = () => (want ? repos.some((r) => same(r.fullName, want)) : repos.length > 0)
   const url = installLink(s, list)
-  if (covered() && !flags.add) return { installed: true, found: true, repositories: repos, link: url, accounts: accountsOf(list) }
+  // The App on the person's own GitHub account (29 November 2026). Repositories
+  // reached only through someone else's installation, on an account where the
+  // person collaborates, counted as "installed", so findsekura was never asked
+  // to install the App on findsekura and was shown Tikka's repository instead.
+  // Known only right after the GitHub-code sign-in; without it, as before.
+  const own = s.githubLogin ?? null
+  const onOwn = () => !own || accountsOf(list).some((a) => same(a, own))
+  const ownMissing = !want && !flags.add && repos.length > 0 && !onOwn()
+  if (covered() && !flags.add && !ownMissing) return { installed: true, found: true, repositories: repos, link: url, accounts: accountsOf(list) }
   const onGithub = /^https:\/\/github\.com\//.test(url)
-  say(repos.length
-    ? want && !covered() ? `${dot} ${want} is not one Sekura can scan yet: the Sekura GitHub App needs access to it.` : `${dot} To give Sekura more repositories, change the Sekura GitHub App's access.`
-    : `${dot} The Sekura GitHub App is not installed on any of your GitHub accounts yet, so there is nothing to scan.`)
+  say(ownMissing
+    ? `${dot} The Sekura GitHub App is not installed on ${own} yet. It can reach ${repos.length === 1 ? 'one repository' : `${repos.length} repositories`} through ${accountsOf(list).join(', ')}, where you collaborate.`
+    : repos.length
+      ? want && !covered() ? `${dot} ${want} is not one Sekura can scan yet: the Sekura GitHub App needs access to it.` : `${dot} To give Sekura more repositories, change the Sekura GitHub App's access.`
+      : `${dot} The Sekura GitHub App is not installed on any of your GitHub accounts yet, so there is nothing to scan.`)
   if (!interactive) {
     say(`  Install it and choose repositories at ${url}`)
     if (flags.soft || covered()) return { installed: repos.length > 0, found: covered(), repositories: repos, link: url, accounts: accountsOf(list) }
@@ -269,7 +279,7 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   }
   if (!flags.add) {
     const go = await select({
-      message: repos.length ? `Give Sekura access to ${want}?` : 'Install the Sekura GitHub App?',
+      message: ownMissing ? `Install the Sekura GitHub App on ${own}?` : repos.length ? `Give Sekura access to ${want}?` : 'Install the Sekura GitHub App?',
       choices: [
         { name: `Yes, open ${onGithub ? 'github.com' : HOST} (GitHub asks which repositories)`, value: true },
         { name: repos.length ? 'No, pick from the repositories Sekura can already scan' : 'Not now', value: false },
@@ -284,11 +294,12 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
     list = await listRepositories(s.key, { refresh: true })
     repos = repositoriesOf(list)
     if (want) return repos.some((x) => same(x.fullName, want))
+    if (ownMissing) return accountsOf(list).some((a) => same(a, own!))
     return flags.add && before.size ? repos.some((x) => !before.has(x.fullName.toLowerCase())) : repos.length > 0
   }, flags.wait)
   const found = r === 'done'
   say(found
-    ? `${tick} ${want ? `Sekura can scan ${want}` : before.size ? 'Sekura can scan more repositories now' : 'The Sekura GitHub App is installed'}`
+    ? `${tick} ${want ? `Sekura can scan ${want}` : ownMissing ? `The Sekura GitHub App is installed on ${own}` : before.size ? 'Sekura can scan more repositories now' : 'The Sekura GitHub App is installed'}`
     : `${dot} Not there yet; you can finish the install later with npx sekura@latest repos --add`)
   return { installed: repos.length > 0, found, repositories: repos, link: url, accounts: accountsOf(list) }
 }

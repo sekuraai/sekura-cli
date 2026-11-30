@@ -10,7 +10,9 @@ import { signInHere as legacySignInHere } from './guide.js'
 import { copyToClipboard, openLink, type Opened } from './open.js'
 import { cross, dot, say, spinner, tick } from './ui.js'
 
-export type Session = { key: string; account: Account | null; kind: KeyKind | 'env'; fresh: boolean }
+/** `githubLogin` is known right after the GitHub-code sign-in, and lets the
+ *  App step tell the person's own account from one they collaborate on. */
+export type Session = { key: string; account: Account | null; kind: KeyKind | 'env'; fresh: boolean; githubLogin?: string | null }
 
 export const GITHUB_DEVICE_PAGE = 'https://github.com/login/device'
 
@@ -20,7 +22,7 @@ export class LegacyServer extends Error {
 
 export type GithubCode = { device_code: string; user_code: string; verification_uri: string; expires_in: number; interval?: number }
 
-export type SignedInAccount = { email?: string; name?: string | null; created?: boolean; emailVerified?: boolean; termsState?: string }
+export type SignedInAccount = { email?: string; name?: string | null; login?: string | null; created?: boolean; emailVerified?: boolean; termsState?: string }
 
 export type GithubSignIn = { key: string; scope: string; account: SignedInAccount | null }
 
@@ -128,7 +130,7 @@ export async function signInFresh(flags: SignInFlags = {}): Promise<Session | nu
     try { account = await getAccount(signed.key) } catch { account = null }
     const where = saveKey(signed.key, account?.email ?? signed.account?.email, 'cli')
     say(`${tick} Signed in to Sekura as ${who(account ?? signed.account, signed.key)}${signed.account?.created ? ' (new Sekura account)' : ''}; the key (${redact(signed.key)}) is kept in ${where}`)
-    return { key: signed.key, account, kind: 'cli', fresh: true }
+    return { key: signed.key, account, kind: 'cli', fresh: true, githubLogin: signed.account?.login ?? null }
   } catch (e) {
     stop()
     if (e instanceof LegacyServer) return legacySession(flags)

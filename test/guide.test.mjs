@@ -151,4 +151,25 @@ test('the CLI offers no free scan in its own words: only a quote from Sekura can
   for (const f of files) assert.doesNotMatch(readFileSync(new URL(String(f), dist), 'utf8'), /free (first )?scan/i, String(f))
 })
 
+// findsekura signed in and saw Tikka's repository: the App was installed on
+// sekura-ai, where findsekura collaborates, and that counted as installed, so
+// the App was never offered for findsekura (29 November 2026).
+test("a person whose own account lacks the App is told so, even when another account's repositories are reachable", async () => {
+  const { ensureApp } = await import('../dist/steps.js')
+  const lines = []
+  const write = process.stderr.write.bind(process.stderr)
+  process.stderr.write = (s) => { lines.push(String(s)); return true }
+  try {
+    sekura({ getAccount: [{ termsAccepted: true }], listRepositories: [one] })
+    const app = await ensureApp({ ...cliSession(), githubLogin: 'findsekura' }, { interactive: false, soft: true })
+    assert.equal(app.found, true, 'the reachable repositories still count')
+    assert.match(lines.join(''), /not installed on findsekura yet/)
+    assert.match(lines.join(''), /through acme, where you collaborate/)
+    lines.length = 0
+    sekura({ getAccount: [{ termsAccepted: true }], listRepositories: [one] })
+    await ensureApp({ ...cliSession(), githubLogin: 'acme' }, { interactive: false, soft: true })
+    assert.doesNotMatch(lines.join(''), /not installed on/, 'the App on the person\'s own account says nothing')
+  } finally { process.stderr.write = write }
+})
+
 test.after(() => { rmSync(HOME, { recursive: true, force: true }); rmSync(PROJECT, { recursive: true, force: true }) })
