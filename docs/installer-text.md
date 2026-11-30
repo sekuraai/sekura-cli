@@ -1,4 +1,4 @@
-# Installer text, 0.5.10 (for editing)
+# Installer text, 0.5.15 (for editing)
 
 Everything a first-time person reads when they run
 `npx sekura@latest`, in the order they see it. Edit the wording in place; leave
