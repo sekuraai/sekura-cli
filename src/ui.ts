@@ -106,13 +106,18 @@ export async function waitFor(message: string, check: () => Promise<boolean>, op
  * A question that fits is asked as it is; a longer one is printed above,
  * wrapped by us, and the prompt itself is the short form.
  */
+/** "(y/n)" in lower case, both letters (Sudhir, 29 November 2026: "keep both
+ *  small case"). The library writes the default in capitals, "(Y/n)"; Enter
+ *  still takes the default. Dim, as the library draws it. */
+const YES_NO = { style: { defaultAnswer: (text: string) => `\x1b[2m(${text.toLowerCase()})\x1b[22m` } }
+
 export async function ask(message: string, opts: { default: boolean; short: string }): Promise<boolean> {
   const { confirm } = await import('@inquirer/prompts')
   const cols = Math.max(40, process.stderr.columns || process.stdout.columns || 80)
   // "? " before it and " (Y/n) " after it.
-  if (message.length + 10 <= cols) return confirm({ message, default: opts.default })
+  if (message.length + 10 <= cols) return confirm({ message, default: opts.default, theme: YES_NO })
   for (const line of wrapWords(message, cols - 4)) say(`  ${line}`)
-  return confirm({ message: opts.short, default: opts.default })
+  return confirm({ message: opts.short, default: opts.default, theme: YES_NO })
 }
 
 /** Plain word wrap at `width` characters; a single longer word keeps its own line. */
