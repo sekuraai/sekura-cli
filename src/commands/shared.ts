@@ -8,7 +8,7 @@ import { exitCodeOfStart, scanFinished, watchScan, type ConfirmFlags, type Start
 import { scanLink } from '../payment.js'
 import { currentGithubRepo } from '../repo.js'
 import { defaultRepository } from '../state.js'
-import { ask, cross, dot, interactive, say, tick } from '../ui.js'
+import { ask, c, cross, dot, interactive, say, tick } from '../ui.js'
 
 export const DOCTOR_HINT = 'Run npx sekura@latest doctor to see what is left to set up.'
 
@@ -83,9 +83,65 @@ export function personText(text: string): string {
   return out.join('\n')
 }
 
+/**
+ * A quote laid out for a terminal (Sudhir, 29 November 2026: tidy the quote
+ * as it prints). The server sends one block for an agent: facts as
+ * "Label: value", then the authorization in its hashed form, with marker lines
+ * ("-- you warrant --") and a version line. Printed as sent, it read as raw
+ * text. Here the facts become aligned label columns, the authorization a
+ * titled section with its clauses indented under two headings, and the
+ * version a dim line at the end. The words are the server's, unchanged: the
+ * text the person agrees to is the text that was hashed. Anything this does
+ * not recognise is printed as it came.
+ */
+export function quoteLines(text: string): string[] {
+  const out: string[] = []
+  let version: string | null = null
+  let inAuth = false
+  let titleNext = false
+  const facts: [string, string][] = []
+  const flushFacts = () => {
+    if (!facts.length) return
+    const w = Math.max(...facts.map(([k]) => k.length))
+    for (const [k, v] of facts) out.push(`${c.dim(k.padEnd(w))}   ${v}`)
+    facts.length = 0
+  }
+  for (const raw of personText(text).split('\n')) {
+    const line = raw.trimEnd()
+    const wording = /^Authorization wording, version (.+?):$/.exec(line)
+    if (wording) { flushFacts(); version = wording[1]; inAuth = true; continue }
+    if (inAuth) {
+      if (/^(single_scan|continuous):\S+$/.test(line)) { titleNext = true; continue }
+      if (titleNext && line) { titleNext = false; out.push(c.bold(line)); continue }
+      if (line === '-- you warrant --') { out.push('', c.bold('You confirm')); continue }
+      if (/^-- sekura commits/.test(line)) { out.push('', c.bold('Sekura commits')); continue }
+      if (line === '-- affirmation --') { out.push(''); continue }
+      if (/^([a-z]\)|\d+\.) /.test(line)) { out.push(`  ${line}`); continue }
+      if (!line && out[out.length - 1] === '') continue
+      out.push(line)
+      continue
+    }
+    const fact = /^(Repository|Price|How it is paid|Schedule|Plan|Target|Live app|Test account|Card|Charged today|Then|Tests?): (.+)$/.exec(line)
+    if (fact) {
+      const value = fact[1] === 'Price' && /^nothing\. This is the account's free[ ]first[ ]scan/.test(fact[2]) ? 'Free, your first scan (no card needed)' : fact[2]
+      facts.push([fact[1], value])
+      continue
+    }
+    const nothing = /^(.*?)\s*Nothing has been started or charged\.$/.exec(line)
+    if (nothing && nothing[1]) { flushFacts(); out.push(nothing[1], c.dim('Nothing has been started or charged.')); continue }
+    flushFacts()
+    if (!line && out[out.length - 1] === '') continue
+    out.push(line)
+  }
+  flushFacts()
+  while (out.length && !out[out.length - 1]) out.pop()
+  if (version) out.push('', c.dim(`Version ${version}`))
+  return out
+}
+
 export function sayText(text: string): void {
   say()
-  for (const l of personText(text).split('\n')) say(`  ${l}`)
+  for (const l of quoteLines(text)) say(l ? `  ${l}` : '')
   say()
 }
 

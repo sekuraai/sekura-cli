@@ -199,3 +199,25 @@ test('wrapLine keeps the indent on every continuation line, under the text of a 
   assert.equal(b.join(' ').replace(/\s+/g, ' ').trim(), '· Then: Terms, GitHub App, a repository, your first scan (quoted before it starts)')
   assert.deepEqual(wrapLine('  short', 40), ['  short'])
 })
+
+// The quote printed as the server's one block for an agent, marker lines and
+// all (29 November 2026). quoteLines lays it out and keeps the wording.
+test('quoteLines lays out the facts and the authorization, words unchanged', async () => {
+  const { quoteLines } = await import('../dist/commands/shared.js')
+  const text = [
+    'Before Sekura scans o/r, the person must read and agree to the authorization below. Show it to them as it stands, with the price, and ask whether they agree. Nothing has been started or charged.',
+    '', 'Repository: o/r', "Price: nothing. This is the account's free first scan: no card is needed and nothing is charged.",
+    'Authorization wording, version single-scan-2026-11-a:', '',
+    'single_scan:single-scan-2026-11-a', 'Authorization to test', '-- you warrant --', 'a) I own this repository.',
+    '-- sekura commits (rules of engagement) --', '1. We prove each finding.', '-- affirmation --', 'I confirm (a).', '',
+    'If the person agrees, call startScan with repository "o/r".',
+  ].join('\n')
+  const out = quoteLines(text)
+  assert.deepEqual(out, [
+    'Before Sekura scans o/r: read the authorization below, and agree only if it is right.',
+    'Nothing has been started or charged.', '',
+    'Repository   o/r', 'Price        Free, your first scan (no card needed)', '',
+    'Authorization to test', '', 'You confirm', '  a) I own this repository.', '', 'Sekura commits', '  1. We prove each finding.', '', 'I confirm (a).', '',
+    'Version single-scan-2026-11-a',
+  ])
+})

@@ -1,4 +1,4 @@
-# Installer text, 0.5.6 (for editing)
+# Installer text, 0.5.7 (for editing)
 
 Everything a first-time person reads when they run
 `npx sekura@latest`, in the order they see it. Edit the wording in place; leave
@@ -108,13 +108,20 @@ The sign-in did not finish, so nothing was changed. Run npx sekura@latest again 
 
 ## 6. Terms
 
-**(server)** the Terms text, then each document as `· {title}: {link}`, then `Version {tos-2026-11-c+pp-2026-10-a}`.
+**(server)** the sentence agreed to, then the documents and the version:
+```
+I agree to the Sekura Terms of Service and have read the Privacy Policy. Accepted in the terminal, through the Sekura CLI.
+
+Terms of Service   {https://dev.sekura.ai/terms/}     (link dim)
+Privacy Policy     {https://dev.sekura.ai/privacy/}
+Version {tos-2026-11-c+pp-2026-10-a}                  (dim)
+```
 
 ```
 ? Do you accept?
 ❯ I accept
   Not now
-? Send me product updates and security research. (y/n)
+? Send me product updates and security research? (y/n)
 ✓ Terms accepted (version {tos-2026-11-c+pp-2026-10-a})
 ```
 
@@ -160,28 +167,34 @@ Opened {https://github.com/apps/sekura-ai-red-team-dev/installations/new}
 ? See the quote for your first scan of {findsekura/DVWA}? (y/n)
 ```
 
-**(server)** the quote, as the installer prints it:
+**(server)** the quote, as the installer lays it out (labels and "Nothing has been started or charged." and the version dim; headings bold):
 ```
-Before Sekura scans {findsekura/DVWA}: read the authorization below, and agree only if it is right. Nothing has been started or charged.
+Before Sekura scans {findsekura/DVWA}: read the authorization below, and agree only if it is right.
+Nothing has been started or charged.
 
-Repository: {findsekura/DVWA} (private)
-Price: nothing. This is the account's free first scan: no card is needed and nothing is charged.
+Repository   {findsekura/DVWA}
+Price        Free, your first scan (no card needed)
 
 Authorization to test
-You confirm:
-a) I own this repository, or its owner has given me written permission to test it.
-b) Testing it is lawful and breaks no hosting provider's or other third party's terms.
-c) If I name a live app, I control its host, and the login I give is a test account I created for this.
-d) I accept Section 4 of the Terms of Service, including that testing can disrupt what it tests and that I indemnify Sekura, without a cap, for any breach.
-Sekura commits:
-1. We prove each finding without destroying data or leaving changes.
-2. No denial-of-service, social engineering or phishing.
-3. We test only what you name: the repository, and the live host if you name one.
-4. Signed in, we act only as your test account. Nothing is deleted, paid for or sent.
-5. At most 20 requests a second to your host.
-6. You can cancel a scan for five minutes after it is queued. After that it runs to the end.
-7. Secrets we find are reported, then discarded. Your login is used only while a scan runs.
+
+You confirm
+  a) I own this repository, or its owner has given me written permission to test it.
+  b) Testing it is lawful and breaks no hosting provider's or other third party's terms.
+  c) If I name a live app, I control its host, and the login I give is a test account I created for this.
+  d) I accept Section 4 of the Terms of Service, including that testing can disrupt what it tests and that I indemnify Sekura, without a cap, for any breach.
+
+Sekura commits
+  1. We prove each finding without destroying data or leaving changes.
+  2. No denial-of-service, social engineering or phishing.
+  3. We test only what you name: the repository, and the live host if you name one.
+  4. Signed in, we act only as your test account. Nothing is deleted, paid for or sent.
+  5. At most 20 requests a second to your host.
+  6. You can cancel a scan for five minutes after it is queued. After that it runs to the end.
+  7. Secrets we find are reported, then discarded. Your login is used only while a scan runs.
+
 I confirm (a) to (d) for the repository on this page, and any live app and test account shown with it, and I am authorized to do so for its owner.
+
+Version single-scan-2026-11-a
 ```
 
 ```

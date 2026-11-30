@@ -1,6 +1,6 @@
 import { cliApi, isToolError, type Json } from './api.js'
 import { EXIT, Exit } from './exit.js'
-import { select, ask, dot, say, tick } from './ui.js'
+import { select, ask, c, dot, say, tick } from './ui.js'
 
 export type TermsDocument = { id?: string; title?: string; version?: string; effectiveDate?: string; url?: string; text?: string }
 
@@ -30,16 +30,17 @@ export async function getTerms(key: string): Promise<Terms> {
 export const acceptTerms = (key: string, accept: TermsAccept, marketing: boolean): Promise<Json> =>
   cliApi(key, 'POST', '/terms', { version: accept.version, textHash: accept.textHash, accept: true, marketing })
 
+/** The Terms as they print: the sentence agreed to, each document with its
+ *  link in an aligned column, the version dim (29 November 2026). */
 export function showTerms(t: Terms): void {
-  say()
   for (const line of t.text.split('\n')) say(`  ${line}`)
   const documents = (t.documents ?? []).filter((d) => d.url)
   if (documents.length) {
+    const w = Math.max(...documents.map((d) => (d.title ?? 'Document').length))
     say()
-    for (const d of documents) say(`${dot} ${d.title ?? 'Document'}: ${d.url}`)
+    for (const d of documents) say(`  ${(d.title ?? 'Document').padEnd(w)}   ${c.dim(d.url!)}`)
   }
-  say()
-  say(`  Version ${t.version}`)
+  say(`  ${c.dim(`Version ${t.version}`)}`)
   say()
 }
 
@@ -82,7 +83,7 @@ export async function termsFlow(key: string, opts: TermsFlowOptions): Promise<Te
     })
     if (!answer) return 'declined'
     let marketing = opts.marketing === true
-    if (opts.marketing === undefined && terms.marketingText) marketing = await ask(terms.marketingText, { default: false, short: 'Send me product news?' })
+    if (opts.marketing === undefined && terms.marketingText) marketing = await ask(terms.marketingText.replace(/\.$/, '?'), { default: false, short: 'Send me product news?' })
     try {
       await acceptTerms(key, { version: terms.version, textHash: terms.textHash }, marketing)
       say(`${tick} Terms accepted (version ${terms.version})`)
