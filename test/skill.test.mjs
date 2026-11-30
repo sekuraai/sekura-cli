@@ -49,10 +49,12 @@ test('startScan is told to carry the disclosureVersion and amountCents the quote
   assert.doesNotMatch(SKILL, /call the same tool again/, 'the old one-tool preview contract is gone')
 })
 
-test('the free first scan is the person\'s to start in a terminal, and never offered through a coding tool', () => {
-  assert.ok(SKILL.includes('Through these tools a scan is a one-time scan at the quoted price. Never offer or start a free scan through these tools.'))
-  assert.ok(SKILL.includes('A new account\'s free first scan is started by the user themselves, in a terminal, with `npx sekura@latest`'))
-  const rest = SKILL.replace('Never offer or start a free scan through these tools.', '')
+test('the first scan is the person\'s to start in a terminal, and after it only monthly plans are sold', () => {
+  // Sudhir, 30 November 2026: "we changed the pricing to be subscription after the first scan".
+  assert.ok(SKILL.includes('After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan.'))
+  assert.ok(SKILL.includes('A new account\'s first scan is started by the user themselves, in a terminal, with `npx sekura@latest`, and is free with the code FREESCAN10'))
+  assert.doesNotMatch(SKILL, /a one-time scan \(\$10\)/, 'no paid one-time scan is offered')
+  const rest = SKILL
   for (const [name, text] of [['SKILL.md', rest], ['README.md', README]]) {
     for (const line of text.split('\n')) {
       if (/free (first )?scan/i.test(line)) assert.match(line, /terminal/, `${name}: ${line}`)

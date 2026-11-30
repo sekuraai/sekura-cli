@@ -30,7 +30,7 @@ export async function runPlans(opts: PlansOptions = {}): Promise<void> {
   const key = requireKey()
   const data = await ready(() => getPlans(key))
   const plans = data.plans ?? []
-  if (!plans.length && !opts.json) { say(`${dot} No plans yet. A one-time scan: npx sekura@latest scan owner/repo. A monthly plan: npx sekura@latest plan start owner/repo`); return }
+  if (!plans.length && !opts.json) { say(`${dot} No plans yet. Your first scan: npx sekura@latest scan owner/repo. A monthly plan: npx sekura@latest plan start owner/repo`); return }
   printTable(plans, COLUMNS, { json: opts.json, data })
   if (!opts.json && data.truncated) say(`${dot} There are more on your dashboard${data.dashboard ? `: ${data.dashboard}` : '.'}`)
 }

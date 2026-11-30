@@ -25,7 +25,7 @@ the first word:
   anything the account still needs (see Setup, below), and the repositories
   Sekura can scan, then end with "Type `/sekura help` for commands."
 - `repos`: `listRepositories`.
-- `scan <owner/repo>`: `quoteScan` for that repository (a one-time scan), then the two-step rule below.
+- `scan <owner/repo>`: `quoteScan` for that repository, then the two-step rule below. Only the account's first scan (free with the code FREESCAN10) or a scan Sekura owes is quoted; any other answers `once_not_sold`: offer Weekly or More frequently and quote with `quoteAlways`.
 - `scans`: `listScans`.
 - `scan-status <scan>`: `getScan`. `findings <scan>`: `getScanFindings`.
 - `report <scan>`: `getReportLink`.
@@ -67,7 +67,7 @@ Sekura: AI red team scans for your GitHub repositories
 
   /sekura                         account and repositories at a glance
   /sekura repos                   repositories Sekura can scan
-  /sekura scan <owner/repo>       quote a one-time scan; it starts only after you agree
+  /sekura scan <owner/repo>       quote your first scan; it starts only after you agree
   /sekura scans                   your scans and their status
   /sekura scan-status <scan>      one scan's progress
   /sekura findings <scan>         a scan's findings, with proof
@@ -107,7 +107,7 @@ The server has twenty tools. Read, change nothing, no confirmation:
 
 Quote, then confirm. The quote changes nothing and charges nothing:
 
-- `quoteScan` → `startScan`: a one-time scan of one repository.
+- `quoteScan` → `startScan`: the account's first scan, or a scan Sekura owes. After the first scan there is no one-time scan.
 - `quoteAlways` → `startAlways`: a monthly plan (Weekly or More frequently) for one repository.
 - `quoteSchedule` → `updateSchedule`: change when a repository on a monthly plan is scanned. It charges nothing.
 - `quotePlanChange` → `changePlan`: move a repository between Weekly and More frequently. Moving up charges the whole difference between the two monthly prices now and keeps the renewal date; moving down charges nothing and refunds nothing, and the lower price applies from the renewal.
@@ -211,8 +211,8 @@ the GitHub App), 6 that agreement is needed, 7 that a payment needs a browser.
 
 ## What to tell the user
 
-- Through these tools a scan is a one-time scan at the quoted price. Never offer or start a free scan through these tools. A new account's free first scan is started by the user themselves, in a terminal, with `npx sekura@latest`: say so when the user asks about it, and let them run it.
-- The plans a user can buy here: a one-time scan ($10), or a monthly plan for
+- After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan. A new account's first scan is started by the user themselves, in a terminal, with `npx sekura@latest`, and is free with the code FREESCAN10 on Stripe's page: say so when the user asks about it, and let them run it.
+- The plans a user can buy here: a monthly plan for
   one repository, Weekly ($10 a month per repository) or More frequently ($25 a
   month per repository). The quote's price is the one that counts. There is no
   trial. Enterprise is quoted by Sekura: give no price or plan name for it.

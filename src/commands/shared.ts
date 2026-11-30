@@ -113,6 +113,11 @@ const PERSON_REWRITES: Rewrite[] = [
   [/; call \w+ again for how it would be paid now\./g, '; run the same command again to see how it would be paid now.'],
   [/,? or call \w+ again for how it would be paid now\./g, ', or run the same command again to see how it would be paid now.'],
   [/\b[Cc]all (\w+)(?: again)?(?: with the same arguments)?,? (?:to )?show the person [^.]*?only once they (?:agree|pick one)\./g, 'Run the same command again to see it.'],
+  // After the first scan there is no one-time scan (Sudhir, 30 November 2026):
+  // the server's refusal names the plan tool, the reader gets the command.
+  [/To scan (\S+?), put it on a monthly plan: (.+?)\. Call \w+ with the repository and a schedule\./g,
+    (_m, repo, plans) => `To scan ${repo}, put it on a monthly plan: ${plans}. Start one with: npx sekura@latest plan start ${repo}`],
+  [/this is the account's first scan\./g, 'this is your first scan.'],
   [/in the person's browser/g, 'in your browser'],
   [/the person's name/g, 'your name'],
   [/as the person chooses/g, 'as you choose'],
