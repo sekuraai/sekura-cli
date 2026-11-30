@@ -318,20 +318,34 @@ export async function ensureRepository(s: Session, flags: StepFlags & { repo?: s
     if (flags.soft) return null
     throw new Exit(EXIT.error, `Name the repository: Sekura can scan ${scannable.length}, and this folder is not one of them. Run npx sekura@latest repos to list them.`)
   }
-  if (scannable.length === 1) { say(`${tick} Repository: ${scannable[0].fullName}`); return keep(scannable[0].fullName) }
-  const first = hereRepo ?? saved
-  const ordered = first ? [first, ...app.repositories.filter((r) => r !== first)] : app.repositories
-  const picked = await select<string>({
-    message: 'Which repository?',
-    pageSize: 12,
-    choices: [
-      ...ordered.map((r) => ({
-        name: `${r.fullName}${r === hereRepo ? ' (this folder)' : r === saved ? ' (your default)' : ''}${r.private ? ' (private)' : ''}`,
-        value: r.fullName,
-        disabled: r.empty ? '(empty, nothing to scan)' : false,
-      })),
-      { name: 'Skip for now', value: '' },
-    ],
-  })
-  return picked ? keep(picked) : null
+  // Always asked, even with one repository (Sudhir, 29 November 2026: "why
+  // did it pick nagiclaw?"). With one, the CLI used to choose it and print a
+  // tick: the person saw a repository they had not named, from an account
+  // they had forgotten the App was on, with no way to pick another. Nothing
+  // about which repository is scanned happens without the person choosing it,
+  // and the list always offers giving Sekura another one.
+  let repos = app.repositories
+  for (;;) {
+    const hereNow = find(here) ? repos.find((r) => same(r.fullName, here!)) : undefined
+    const savedNow = repos.find((r) => same(r.fullName, defaultRepository() ?? ''))
+    const first = hereNow ?? savedNow
+    const ordered = first ? [first, ...repos.filter((r) => r !== first)] : repos
+    const picked = await select<string>({
+      message: 'Which repository should Sekura scan?',
+      pageSize: 12,
+      choices: [
+        ...ordered.map((r) => ({
+          name: `${r.fullName}${r === hereNow ? ' (this folder)' : r === savedNow ? ' (your default)' : ''}${r.private ? ' (private)' : ''}`,
+          value: r.fullName,
+          disabled: r.empty ? '(empty, nothing to scan)' : false,
+        })),
+        { name: 'Another repository: give Sekura access on GitHub', value: ADD_REPOSITORY },
+        { name: 'Skip for now', value: '' },
+      ],
+    })
+    if (picked !== ADD_REPOSITORY) return picked ? keep(picked) : null
+    repos = (await ensureApp(s, { ...flags, add: true })).repositories
+  }
 }
+
+const ADD_REPOSITORY = '\u0000add'
