@@ -22,8 +22,8 @@ export const SKILL_SOURCE = join(here, '..', 'skills', SERVER_NAME, 'SKILL.md')
  *  install a skill whose every line ends in \r, and a rerun would rewrite it. */
 export const skillText = (): string => readFileSync(SKILL_SOURCE, 'utf8').replace(/\r\n/g, '\n')
 
-export function skillPaths(root: string, claude: boolean, scope: 'user' | 'project'): string[] {
-  const out = [join(root, '.agents', 'skills', SERVER_NAME, 'SKILL.md')]
+export function skillPaths(root: string, claude: boolean, scope: 'user' | 'project', agents = true): string[] {
+  const out = agents ? [join(root, '.agents', 'skills', SERVER_NAME, 'SKILL.md')] : []
   if (claude || (scope === 'project' && existsSync(join(root, '.claude')))) out.push(join(root, '.claude', 'skills', SERVER_NAME, 'SKILL.md'))
   return out
 }

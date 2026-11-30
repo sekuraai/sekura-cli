@@ -12,7 +12,7 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { DOCS, ENDPOINT, PENDING_KEY, TOOLS, carriesKey, home, link, serverNote, toolById, type Tool } from '../catalogue.js'
-import { applyStep, buildPlan, describeStep, detectTools, type Scope } from '../plan.js'
+import { applyStep, buildPlan, describeStep, detectTools, planLine, stepPresent, tilde, type Scope } from '../plan.js'
 import { verifyEndpoint } from '../verify.js'
 import { openLink } from '../open.js'
 import { credentialsPath, readKey, readToolKey, savedCredentials } from '../auth.js'
@@ -22,7 +22,7 @@ import { howToScan, nextSteps } from '../guide.js'
 import { currentSession, signInFresh, toolKeyFor, toolKeyName, type Session } from '../session.js'
 import { ensureRepository, ensureTerms, type TermsStep } from '../steps.js'
 import { runScan } from './scan.js'
-import { ask, banner, cross, dot, say, tick, type Wait } from '../ui.js'
+import { ask, banner, c, cross, dot, say, step, tick, warn, type Wait } from '../ui.js'
 
 export type InitOptions = {
   yes?: boolean
@@ -55,9 +55,11 @@ const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).
 
 /** The one question: everything init will do, in a sentence. */
 export function summary(o: { names: string[]; scope: Scope; skill: boolean; signIn: 'sign-in' | 'saved' | null }): string {
-  const where = o.scope === 'user' ? 'for every project' : 'for this project only'
-  const sign = o.signIn === 'sign-in' ? ', and sign in to Sekura' : o.signIn === 'saved' ? ', with your saved Sekura key' : ''
-  return `Connect ${and(o.names)} ${where}, ${o.skill ? 'with' : 'without'} the skill${sign}?`
+  // The question first, the details after it in brackets, so it reads at a
+  // glance (29 November 2026: "keep it crisp").
+  const where = o.scope === 'user' ? 'every project' : 'this project only'
+  const sign = o.signIn === 'sign-in' ? ', sign in with GitHub' : o.signIn === 'saved' ? ', saved sign-in' : ''
+  return `Connect ${and(o.names)}? (${where}, ${o.skill ? 'with' : 'no'} skill${sign})`
 }
 
 export type InitResult = { written: number; byHand: number; failed: number; exit?: number }
@@ -102,7 +104,7 @@ async function freeScanElsewhere(key: string): Promise<boolean> {
 }
 
 async function firstScan(repo: string, opts: InitOptions, cwd: string, key: string): Promise<number | undefined> {
-  say()
+  step('First scan')
   if (await freeScanElsewhere(key)) {
     const url = link('/app/start')
     say(`  Your first scan is free. Start it on the website: ${url}`)
@@ -152,6 +154,14 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     chosen = names.map((s) => (s.startsWith('tools-') ? s : `tools-${s}`))
   } else {
     chosen = detected.map((t) => t.id)
+    step('Detect tools')
+    for (const t of detected) {
+      let present: boolean | 'unknown' = false
+      try { const st = buildPlan({ tools: [t.id], scope: 'user', skill: false, cwd }).steps[0]; present = st ? stepPresent(st) : false } catch { present = false }
+      say(present === true ? `${tick} ${t.name}  ${c.dim('connected')}` : `${warn} ${t.name}  ${c.dim('needs setup')}`)
+    }
+    const missing = TOOLS.length - detected.length
+    if (missing > 0) say(`  ${c.dim('○')} ${c.dim(`${missing} other supported tools not found (${DOCS})`)}`)
   }
   let scope: Scope = opts.scope ?? 'user'
   const inProject = isProjectDir(cwd)
@@ -164,25 +174,23 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   let login = opts.login !== false
   const hasKey = !!readKey()
   if (!chosen.length) {
-    say('  No supported coding tool was found on this machine.')
-    say(`  If you use one, name it: npx sekura@latest init --tools claude (or ${toolFlags().slice(1).join(', ')})`)
-    say(`  Sekura connects to Claude Code, Cursor, GitHub Copilot, OpenAI Codex and nearly forty other tools; the page has every one: ${DOCS}`)
+    say(`${dot} No supported coding tool found on this machine.`)
+    say(`  ${c.dim(`Using one? Name it: npx sekura@latest init --tools claude. Every tool: ${DOCS}`)}`)
     if (!login) return { written: 0, byHand: 0, failed: 0 }
-    say('  Your Sekura account can still be set up from this terminal.')
-    say()
+    say('  You can still set up your Sekura account here.')
   }
 
   // 2. One question, with Edit for the four it stands for.
   if (interactive && chosen.length) {
     const open = { tools: !opts.tools, scope: !opts.scope && inProject, skill: opts.skill === undefined, login: opts.login === undefined }
-    if (open.tools) { say(`  Found ${detected.length === 1 ? 'one tool' : `${detected.length} tools`}: ${detected.map((t) => t.name).join(', ')}`); say() }
     if (open.tools || open.scope || open.skill || open.login) {
+      step('Choose tools')
       const names = chosen.map((id) => toolById(id)?.name ?? id)
       const answer = await select<'yes' | 'edit' | 'no'>({
         message: summary({ names, scope, skill, signIn: login ? (hasKey ? 'saved' : 'sign-in') : null }),
         choices: [
           { name: 'Yes', value: 'yes' },
-          { name: 'Edit: choose the tools, where, the skill and the sign-in', value: 'edit' },
+          { name: 'Choose: tools, where, skill, sign-in', value: 'edit' },
           { name: 'No, change nothing', value: 'no' },
         ],
       })
@@ -190,31 +198,31 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       if (answer === 'edit') {
         if (open.tools) {
           chosen = await checkbox({
-            message: 'Connect Sekura to',
+            message: 'Which tools?',
             choices: detected.map((t) => ({ name: t.name, value: t.id, checked: chosen.includes(t.id) })),
             required: true,
           })
         }
         if (open.scope) {
           scope = await select<Scope>({
-            message: 'Where',
+            message: 'Where?',
             choices: [
-              { name: 'For me, in every project (your user configuration)', value: 'user' },
-              { name: `This project only (${cwd})`, value: 'project' },
+              { name: 'Every project (your user settings)', value: 'user' },
+              { name: `This project only (${tilde(cwd)})`, value: 'project' },
             ],
           })
         }
-        if (open.skill) skill = await ask('Also install the sekura skill, which teaches the agent the quote-then-confirm rule?', { default: true, short: 'Install the skill?' })
+        if (open.skill) skill = await ask('Install the skill? It teaches your agent to quote every scan first.', { default: true, short: 'Install the skill?' })
         if (open.login) {
           login = await ask(hasKey
-            ? 'Use your saved Sekura sign-in, so your tools do not ask and your account is set up here?'
-            : 'Sign in to Sekura once you have reviewed the plan, so your tools do not have to and your account is set up here?',
+            ? 'Use your saved sign-in? Your tools use it too.'
+            : 'Sign in to Sekura after the review? Your tools use the same sign-in.',
           { default: true, short: hasKey ? 'Use the saved sign-in?' : 'Sign in to Sekura?' })
         }
       }
     }
   } else if (interactive && opts.login === undefined) {
-    const go = await ask('Set up your Sekura account here: sign in, the Terms, the Sekura GitHub App and a first scan?', { default: true, short: 'Set up your account?' })
+    const go = await ask('Set up your Sekura account: sign in, Terms, GitHub App, first scan?', { default: true, short: 'Set up your account?' })
     if (!go) { say('  Nothing was changed.'); return { written: 0, byHand: 0, failed: 0 } }
   }
 
@@ -233,13 +241,12 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   // 4. The plan, shown before anything happens, with a placeholder for the
   // key the sign-in will bring.
   const shown = buildPlan({ tools: chosen, scope, skill, cwd, key: shownKey(session, login, willSignIn) })
-  say()
-  say(opts.dryRun ? '  Dry run. This would:' : '  This will:')
-  if (willSignIn) say(`${dot} sign in to Sekura with GitHub after you agree, and keep the key in ${credentialsPath()}`)
-  for (const s of shown.steps) say(`${dot} ${describeStep(s, !!opts.dryRun)}`)
-  for (const s of shown.skipped) say(`${dot} ${s.tool.name}: skipped, ${s.why}`)
-  if (account) say(`${dot} then set up your Sekura account here: the Terms, the Sekura GitHub App, a repository${opts.scan === false ? '' : ', and a first scan that is quoted first and starts only if you agree'}`)
-  say(`${dot} touch nothing else: other servers, settings and files stay as they are`)
+  step(opts.dryRun ? 'Review (dry run)' : 'Review')
+  if (willSignIn) say(`${dot} Sign in with GitHub ${c.dim(`(key kept in ${tilde(credentialsPath())})`)}`)
+  for (const s of shown.steps) say(`${dot} ${opts.dryRun ? describeStep(s, true) : planLine(s)}`)
+  for (const s of shown.skipped) say(`${dot} ${s.tool.name}: ${c.dim(`skipped, ${s.why}`)}`)
+  if (account) say(`${dot} Then: Terms, GitHub App, a repository${opts.scan === false ? '' : ', your first scan (quoted before it starts)'}`)
+  say(`  ${c.dim('Nothing else is changed.')}`)
   say()
   if (opts.dryRun) return { written: 0, byHand: 0, failed: 0 }
   if (unattended) {
@@ -255,6 +262,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   // 5. Sign in, now that the plan is agreed, and put the key where the
   // placeholder was.
   if (willSignIn) {
+    step('Sign in')
     session = await signInFresh({ legacy: opts.legacyLogin, device: opts.device, browser: opts.browser })
     if (!session) throw new Exit(EXIT.notSignedIn, 'The sign-in did not finish, so nothing was changed. Run npx sekura@latest again to retry, or npx sekura@latest init --no-login to connect your tools without a key.')
   }
@@ -272,7 +280,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   const plan = buildPlan({ tools: chosen, scope, skill, cwd, key: toolKey })
 
   // 6. Apply, one step at a time, saying what each did.
-  say()
+  if (plan.steps.length) step('Connect tools')
   let written = 0, byHand = 0, failed = 0
   const signIns = new Map<string, string | null>()
   const connected: Tool[] = []
@@ -303,13 +311,14 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   let repo: string | null = null
   let exit: number | undefined
   if (session) {
-    say()
     const flags = { interactive, browser: opts.browser, wait: opts.wait, cwd, soft: true }
     let terms: TermsStep | 'unknown' = 'unknown'
+    step('Terms')
     try { terms = await ensureTerms(session, flags) } catch (e) {
       if ((e as Error)?.name === 'ExitPromptError') throw e
       say(`${dot} The Terms could not be checked just now: ${messageFor(e)}`)
     }
+    step('GitHub App and repository')
     try { repo = await ensureRepository(session, flags) } catch (e) {
       if ((e as Error)?.name === 'ExitPromptError') throw e
       say(`${cross} Could not list your repositories: ${messageFor(e)}`)
@@ -321,12 +330,12 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   }
 
   // 9. What is left, per tool.
-  say()
+  step('Next steps')
   if (signIns.size) {
     const ready = [...signIns].filter(([, how]) => how === null).map(([name]) => name)
     const pending = [...signIns].filter(([, how]) => how !== null)
     const confirmed = !!session?.account || reachable === true
-    if (ready.length) say(confirmed ? `${tick} Ready, no sign-in needed: ${ready.join(', ')}` : `${dot} Given your key, not yet confirmed because Sekura did not answer: ${ready.join(', ')}`)
+    if (ready.length) say(confirmed ? `${tick} Signed in: ${ready.join(', ')}` : `${dot} Key given, not yet confirmed (Sekura did not answer): ${ready.join(', ')}`)
     if (pending.length) {
       say('  Sign in once per tool:')
       for (const [name, how] of pending) say(`${dot} ${name}: ${how}`)
@@ -337,7 +346,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   }
   if (signIns.size || session) { howToScan([...signIns.keys()], repo, session?.account); say() }
   if (!session && login && signIns.size) say('  To give your tools a key so they do not each ask you to sign in: run npx sekura@latest login')
-  say(`  Documentation and every other tool: ${DOCS}`)
+  say(`  ${c.dim(`Docs and every other tool: ${DOCS}`)}`)
   say()
   return { written, byHand, failed, ...(exit ? { exit } : {}) }
 }

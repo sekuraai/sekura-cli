@@ -110,9 +110,9 @@ test('readiness is read from the account: signed out, Terms to accept, then read
 
 test('the one question says what will happen', () => {
   assert.equal(summary({ names: ['Claude Code', 'Cursor', 'OpenAI Codex'], scope: 'user', skill: true, signIn: 'sign-in' }),
-    'Connect Claude Code, Cursor and OpenAI Codex for every project, with the skill, and sign in to Sekura?')
-  assert.equal(summary({ names: ['Cursor'], scope: 'project', skill: false, signIn: null }), 'Connect Cursor for this project only, without the skill?')
-  assert.equal(summary({ names: ['Cursor', 'Zed'], scope: 'user', skill: true, signIn: 'saved' }), 'Connect Cursor and Zed for every project, with the skill, with your saved Sekura key?')
+    'Connect Claude Code, Cursor and OpenAI Codex? (every project, with skill, sign in with GitHub)')
+  assert.equal(summary({ names: ['Cursor'], scope: 'project', skill: false, signIn: null }), 'Connect Cursor? (this project only, no skill)')
+  assert.equal(summary({ names: ['Cursor', 'Zed'], scope: 'user', skill: true, signIn: 'saved' }), 'Connect Cursor and Zed? (every project, with skill, saved sign-in)')
 })
 
 test('the plan before the sign-in shows a placeholder for the key, and a placeholder is never written', () => {

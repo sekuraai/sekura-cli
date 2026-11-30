@@ -4,7 +4,7 @@
 // commands cannot disagree about where Sekura lives.
 
 import { existsSync } from 'node:fs'
-import { TOOLS, home, onPath, pickTarget, toolById, type Target, type Tool } from './catalogue.js'
+import { TOOLS, home, pickTarget, toolById, type Target, type Tool } from './catalogue.js'
 import { apply, describe, has, remove, type Outcome } from './writers.js'
 import { guidanceFiles, hasGuidance, removeGuidance, removeSkill, skillPaths, writeGuidance, writeSkill } from './skill.js'
 
@@ -39,8 +39,12 @@ export function buildPlan(opts: { tools: string[]; scope: Scope; skill: boolean;
     steps.push({ kind: 'tool', tool, target })
   }
   if (opts.skill) {
-    const claude = opts.tools.includes('tools-claude') || existsSync(`${home()}/.claude`) || onPath('claude')
-    for (const p of skillPaths(root, claude, opts.scope)) steps.push({ kind: 'skill', path: p })
+    // Each skill copy only for a chosen tool that reads it (sekura-cli#1):
+    // ~/.claude/skills for Claude Code, ~/.agents/skills for the others.
+    // Choosing Claude Code alone wrote the shared .agents copy as well.
+    const claude = opts.tools.includes('tools-claude')
+    const others = opts.tools.some((t) => t !== 'tools-claude')
+    for (const p of skillPaths(root, claude, opts.scope, others)) steps.push({ kind: 'skill', path: p })
     if (opts.scope === 'project') for (const p of guidanceFiles(cwd)) steps.push({ kind: 'guidance', path: p })
   }
   return { scope: opts.scope, root, steps, skipped }
@@ -52,6 +56,25 @@ export function describeStep(s: Step, dryRun = false): string {
     case 'tool': return `${s.tool.name}: ${describe(s.target, dryRun)}`
     case 'skill': return `skill: ${verb}write ${s.path}`
     case 'guidance': return `guidance: ${verb}add a marked Sekura section to ${s.path}`
+  }
+}
+
+/** "~/.claude.json", not "/Users/jams/.claude.json": a plan line is read, not run. */
+export const tilde = (p: string): string => { const h = home(); return p === h ? '~' : p.startsWith(`${h}/`) ? `~${p.slice(h.length)}` : p }
+
+/** One plain line per step for the review (sekura-cli#1, 29 November 2026).
+ *  The review printed each tool's raw JSON entry, key placeholder and all,
+ *  which a first-time person cannot use; describeStep keeps that detail for
+ *  --dry-run. */
+export function planLine(s: Step): string {
+  switch (s.kind) {
+    case 'tool': {
+      const t = s.target
+      const how = t.kind === 'command' ? `add Sekura with the ${t.bin} command` : t.kind === 'link' ? t.note : `add Sekura to ${tilde(t.path)}`
+      return `${s.tool.name}: ${how}`
+    }
+    case 'skill': return `Skill: ${tilde(s.path)}`
+    case 'guidance': return `Guidance: a Sekura section in ${tilde(s.path)}`
   }
 }
 

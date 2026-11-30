@@ -105,7 +105,7 @@ test('init reuses the saved key: no new sign-in, no new key, and the links name 
   assert.equal(stored().keys[ENDPOINT].key, KEY)
   assert.equal(JSON.parse(readFileSync(join(HOME, '.cursor', 'mcp.json'), 'utf8')).mcpServers.sekura.headers.Authorization, `Bearer ${KEY}`)
   assert.match(said, /Sekura server: https:\/\/dev\.sekura\.ai\/mcp \(from (--endpoint or )?SEKURA_ENDPOINT\)/)
-  assert.match(said, /Documentation and every other tool: https:\/\/dev\.sekura\.ai\/connect\//)
+  assert.match(said, /Docs and every other tool: https:\/\/dev\.sekura\.ai\/connect\//)
   assert.doesNotMatch(said, /https:\/\/sekura\.ai/, 'production is named nowhere')
   assert.ok(!said.includes(KEY))
 })

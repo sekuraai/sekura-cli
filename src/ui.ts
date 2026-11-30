@@ -1,6 +1,21 @@
-// Output goes to stderr with plain words and no colour library, so it reads
-// the same in every terminal and in a log. stdout stays empty: the person
-// may pipe it.
+// Output goes to stderr, and stdout stays empty: the person may pipe it.
+// Colour marks the steps, the answers and each line's state (Sudhir, 29
+// November 2026: "use similar color distinctions to show users the different
+// steps"). It is plain ANSI, no library, and only on a terminal: a log, a
+// pipe, NO_COLOR or TERM=dumb gets the same words without it.
+
+const COLOR = !!process.stderr.isTTY && !process.env.NO_COLOR && process.env.TERM !== 'dumb'
+const paint = (open: string, close: string) => (s: string): string => (COLOR ? `\x1b[${open}m${s}\x1b[${close}m` : s)
+export const c = {
+  step: paint('1;35', '22;39'),
+  rule: paint('35', '39'),
+  accent: paint('36', '39'),
+  ok: paint('32', '39'),
+  warn: paint('33', '39'),
+  bad: paint('31', '39'),
+  dim: paint('2', '22'),
+  bold: paint('1', '22'),
+}
 
 export const say = (s = ''): void => { process.stderr.write(s + '\n') }
 
@@ -24,19 +39,33 @@ export function printTable<T>(rows: T[], columns: Column<T>[], opts: { json?: bo
   for (const l of table(rows, columns)) print(`${opts.indent ?? ''}${l}`)
 }
 
-export const tick = '  ✓'
-export const cross = '  ✗'
-export const dot = '  ·'
+export const tick = `  ${c.ok('✓')}`
+export const cross = `  ${c.bad('✗')}`
+export const dot = `  ${c.dim('·')}`
+export const warn = `  ${c.warn('⚠')}`
 
 export function banner(opts: { login?: boolean } = {}): void {
   say()
-  say('  Sekura — connect your coding tool')
-  say('  Every scan is quoted first and started only after you agree.')
-  say(opts.login === false
-    ? '  Each tool asks you to sign in to Sekura the first time it uses it.'
-    : '  Sign in once here, and the tools that take a key will not ask again.')
+  say(`  ${c.step('Sekura')}  ${c.dim('AI red team for your code')}`)
   say()
+  say('  Sets up Sekura in your coding tools and gets your first scan ready.')
+  say(opts.login === false
+    ? '  Each tool asks you to sign in the first time it uses Sekura.'
+    : '  You sign in once here; your tools use the same sign-in.')
+  say(`  ${c.dim('Nothing is scanned or charged until you agree.')}`)
 }
+
+let stepNo = 0
+/** A numbered step heading, coloured and underlined, as each stage starts. */
+export function step(title: string): void {
+  stepNo++
+  const head = `${stepNo}. ${title}`
+  say()
+  say(`  ${c.step(head)}`)
+  say(`  ${c.rule('-'.repeat(head.length))}`)
+}
+/** Tests run several installs in one process. */
+export const resetSteps = (): void => { stepNo = 0 }
 
 // ── waiting on the browser ──────────────────────────────────────────────────
 

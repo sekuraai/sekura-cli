@@ -208,7 +208,7 @@ export async function ensureTerms(s: Session, flags: StepFlags & { accept?: Term
     if (!isMissingRoute(e) && !(isToolError(e) && e.status === 403)) throw e
   }
   const page = a?.links?.dashboard ?? link('/app')
-  say(`${dot} Before a scan can start, accept the Terms on ${HOST}: ${page}`)
+  say(`${dot} Accept the Terms before your first scan: ${page}`)
   if (interactive && await ask(`Open ${HOST} to do that now?`, { default: true, short: 'Open it now?' })) {
     const o = openLink(page, { browser: flags.browser })
     if (!o.opened) say(`  Open ${page}`)
@@ -268,10 +268,10 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   if (covered() && !flags.add && !ownMissing) return { installed: true, found: true, repositories: repos, link: url, accounts: accountsOf(list) }
   const onGithub = /^https:\/\/github\.com\//.test(url)
   say(ownMissing
-    ? `${dot} The Sekura GitHub App is not installed on ${own} yet. It can reach ${repos.length === 1 ? 'one repository' : `${repos.length} repositories`} through ${accountsOf(list).join(', ')}, where you collaborate.`
+    ? `${dot} Sekura GitHub App not installed on ${own} yet. It reaches ${repos.length === 1 ? 'one repository' : `${repos.length} repositories`} through ${accountsOf(list).join(', ')}, where you collaborate.`
     : repos.length
       ? want && !covered() ? `${dot} ${want} is not one Sekura can scan yet: the Sekura GitHub App needs access to it.` : `${dot} To give Sekura more repositories, change the Sekura GitHub App's access.`
-      : `${dot} The Sekura GitHub App is not installed on any of your GitHub accounts yet, so there is nothing to scan.`)
+      : `${dot} Sekura GitHub App not installed yet, so there is nothing to scan.`)
   if (!interactive) {
     say(`  Install it and choose repositories at ${url}`)
     if (flags.soft || covered()) return { installed: repos.length > 0, found: covered(), repositories: repos, link: url, accounts: accountsOf(list) }
@@ -346,7 +346,7 @@ export async function ensureRepository(s: Session, flags: StepFlags & { repo?: s
     // ago, or one on another account they collaborate on, otherwise looks
     // like Sekura found repositories by itself (29 November 2026: the App was
     // still on sekura-ai, and findsekura saw sekura-ai/nagiclaw).
-    if (accounts.length) say(`${dot} The Sekura GitHub App is installed on ${accounts.join(', ')}; these are the repositories it can reach.`)
+    if (accounts.length) say(`${dot} Sekura GitHub App installed on ${accounts.join(', ')}. Repositories it can reach:`)
     const hereNow = find(here) ? repos.find((r) => same(r.fullName, here!)) : undefined
     const savedNow = repos.find((r) => same(r.fullName, defaultRepository() ?? ''))
     const first = hereNow ?? savedNow

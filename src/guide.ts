@@ -61,7 +61,7 @@ export function toolLogin(s: Step): string | null {
 
 /** What to do in each tool now, so it loads the server. */
 export function nextSteps(tools: Tool[]): void {
-  say('  Next, in each tool:')
+  say('  In each tool:')
   for (const t of tools) say(`${dot} ${t.name}: ${nextStep(t)}`)
 }
 
@@ -69,12 +69,12 @@ export function nextSteps(tools: Tool[]): void {
 export function howToScan(tools: string[], repo: string | null, _account?: Account | null): void {
   const target = repo ?? 'owner/repo'
   if (tools.length) {
-    say('  To scan from your coding tool (every scan is quoted first and starts only after you agree):')
+    say('  Scan from your coding tool (quoted first, starts only when you agree):')
     for (const name of tools) {
       if (name === 'Claude Code') say(`${dot} ${name}: /${SERVER_NAME} scan ${target}    (/${SERVER_NAME} help lists every command)`)
       else say(`${dot} ${name}: ask "scan ${target} with Sekura"`)
     }
   }
-  say(`  To scan from this terminal: npx sekura@latest scan${repo ? ` ${repo}` : ' owner/repo'}`)
-  if (!repo) say('  No repository picked yet: run npx sekura@latest repos --add to give Sekura access to one.')
+  say(`  Or from this terminal: npx sekura@latest scan${repo ? ` ${repo}` : ' owner/repo'}`)
+  if (!repo) say('  No repository yet: npx sekura@latest repos --add')
 }
