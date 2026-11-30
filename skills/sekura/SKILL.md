@@ -46,11 +46,15 @@ the first word:
   - On demand: `onDemand` true, keeping the plan's own `kind`, with `minute` and
     `tz`. Nothing runs until the user asks; `quoteRunNow` then `runNow` starts each scan.
 - `change <owner/repo>`: move the repository to the other monthly plan, up to More
-  frequently (`tier` `pro`) or down to Weekly (`tier` `always`). Ask which plan if it
-  is not clear, and ask the schedule on the new plan (the two plans run on different
-  schedules), then `quotePlanChange` and the two-step rule (`changePlan`). Say the
-  money as the quote does: an upgrade charges the difference for the rest of the
-  month now; a downgrade charges nothing until the renewal.
+  frequently (`tier` `pro`) or down to Weekly (`tier` `always`), or change its
+  schedule. Never assume the direction from the plan it is on: unless the user
+  named the plan, first ask which plan they want, Weekly or More frequently, then ask
+  the schedule on that plan and its time zone. If they pick the plan the repository
+  is already on, it is a schedule change only: `quoteSchedule`, then the two-step
+  rule (`updateSchedule`), never `quotePlanChange`. Otherwise `quotePlanChange` and
+  the two-step rule (`changePlan`). Say the money as the quote does: an upgrade
+  charges the difference for the rest of the month now; a downgrade charges nothing
+  until the renewal.
 - `schedule <owner/repo>`: `quoteSchedule` for that repository with the schedule
   the user gives (ask for one if they gave none), then the two-step rule.
 - `plans`: `getPlans`. `billing`: `getBilling`.

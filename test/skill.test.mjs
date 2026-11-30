@@ -112,3 +112,11 @@ test('the live server lists exactly these twenty tools', { skip }, async () => {
   // key would show eight and fail here for the wrong reason.
   assert.deepEqual(names, [...TOOL_NAMES].sort(), 'the server\'s tools/list (use a key with read and write)')
 })
+
+// /sekura change moved airbyte to Weekly without asking which plan (Varsha's
+// test, 30 November 2026, C5).
+test('change asks which plan and the schedule, and sends a same-plan change to the schedule tools', () => {
+  assert.match(SKILL, /Never assume the direction from the plan it is on/)
+  assert.match(SKILL, /first ask which plan they want, Weekly or More frequently, then ask\s+the schedule/)
+  assert.match(SKILL, /it is a schedule change only: `quoteSchedule`, then the two-step\s+rule \(`updateSchedule`\), never `quotePlanChange`/)
+})
