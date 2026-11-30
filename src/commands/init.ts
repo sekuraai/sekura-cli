@@ -21,6 +21,7 @@ import { howToScan, nextSteps } from '../guide.js'
 import { currentSession, signInFresh, toolKeyFor, toolKeyName, type Session } from '../session.js'
 import { ensureRepository, ensureTerms, type TermsStep } from '../steps.js'
 import { runScan } from './scan.js'
+import { personText } from './shared.js'
 import { select, checkbox, ask, banner, c, cross, dot, say, step, tick, warn, type Wait } from '../ui.js'
 
 export type InitOptions = {
@@ -137,11 +138,11 @@ async function firstScan(repo: string, opts: InitOptions, cwd: string, key: stri
   } catch (e) {
     if ((e as Error)?.name === 'ExitPromptError') throw e
     if (e instanceof Exit) {
-      if (e.message) { say(); say(`  ${e.message}`) }
+      if (e.message) { say(); say(`  ${personText(e.message)}`) }
       if (e.code === EXIT.declined) { say(`  When you are ready: npx sekura@latest scan ${repo}`); return undefined }
       return e.code
     }
-    say(`${cross} The scan could not be started: ${messageFor(e)}`)
+    say(`${cross} The scan could not be started: ${personText(messageFor(e))}`)
     return exitCodeFor(e)
   }
 }

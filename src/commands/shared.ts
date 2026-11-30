@@ -69,6 +69,10 @@ const PERSON_REWRITES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/Before Sekura (brings forward|starts) (.+?), show the person what it does below and ask whether they agree\./g, (_m, verb, what) => `Sekura ${verb === 'starts' ? 'would start' : 'would bring forward'} ${what}. Here is what it does.`],
   [/This account's free[ ]first[ ]scan is still available(?:, on sekura\.ai only)?: the person starts it themselves (?:by running `[^`]+` in a terminal, or )?at (\S+?)\. It is not started through a connected tool, and confirming here buys a one-time scan at (\$[\d.,]+) instead\./g,
     (_m, url, price) => `Your first scan is still free, at ${url}. Agreeing here buys a one-time scan at ${price} instead.`],
+  // The refusal for a stale wording tells an agent to re-quote and show the
+  // person; in a terminal the person is the reader (29 November 2026).
+  [/The authorization wording has changed since it was shown: the current version is \S+\. Nothing was started\. Call \w+ again to get the current text, show it to the person, and confirm with \w+ and disclosureVersion "[^"]+" only once they agree\.(?:\s+https?:\/\/\S+)?/g,
+    'The authorization wording changed since you saw it. Nothing was started. Run the same command again to see the current wording.'],
 ]
 
 export function personText(text: string): string {

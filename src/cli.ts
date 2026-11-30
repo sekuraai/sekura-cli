@@ -81,7 +81,10 @@ try {
 } catch (e) {
   if ((e as Error)?.name === 'ExitPromptError') process.exit(130)
   if (e instanceof Exit) {
-    if (e.message) { say(); say(`  ${e.message}`); say() }
+    // Loaded here, not at the top: shared.js reads the server address, which
+    // --endpoint sets only after this file starts.
+    const { personText } = await import('./commands/shared.js')
+    if (e.message) { say(); say(`  ${personText(e.message)}`); say() }
     process.exit(e.code)
   }
   if (e instanceof SignedOut || e instanceof ToolError) fail(messageFor(e), exitCodeFor(e))

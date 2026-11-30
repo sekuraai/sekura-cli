@@ -221,3 +221,9 @@ test('quoteLines lays out the facts and the authorization, words unchanged', asy
     'Version single-scan-2026-11-a',
   ])
 })
+
+test('a stale-wording refusal reads as a next step for the person', async () => {
+  const { personText } = await import('../dist/commands/shared.js')
+  const said = 'The authorization wording has changed since it was shown: the current version is single-scan-2026-11-a. Nothing was started. Call quoteScan again to get the current text, show it to the person, and confirm with startScan and disclosureVersion "single-scan-2026-11-a" only once they agree. https://dev.sekura.ai/app'
+  assert.equal(personText(said), 'The authorization wording changed since you saw it. Nothing was started. Run the same command again to see the current wording.')
+})
