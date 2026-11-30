@@ -185,7 +185,10 @@ export async function waitFor(message: string | (() => string), check: () => Pro
   const pause = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r() } })
   try {
     for (;;) {
-      try { if (await check()) return 'done' } catch { /* a blip; ask again */ }
+      // A blip is asked again; a key Sekura no longer accepts is not a blip.
+      // Swallowed, it read as "No payment yet" minutes later, while the
+      // account it was waiting on had been removed (Varsha's test v5, F6).
+      try { if (await check()) return 'done' } catch (e) { if ((e as Error)?.name === 'SignedOut') throw e }
       if (skipped) return 'skipped'
       const left = deadline - Date.now()
       if (left <= 0) return 'timeout'

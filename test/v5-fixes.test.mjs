@@ -1,0 +1,88 @@
+// Varsha's test v5 on dev (30 November 2026), the command-line findings:
+// the quote's table split by the promotion-code line (F6), a "To wait for it
+// again" command that broke when pasted (F6), a first question that wrapped
+// with many tools (F3), uninstall's red crosses for tools that had nothing to
+// remove, and a wait that read a lost sign-in as "No payment yet". Run after
+// `npm run build`.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '')
+
+test('the promotion-code line follows the quote table instead of splitting it', async () => {
+  const { quoteLines } = await import('../dist/commands/shared.js')
+  const text = [
+    'Before Sekura scans o/r: read the authorization below. Nothing has been started or charged.',
+    '',
+    'Repository: o/r',
+    'Price: $10 (one-time scan).',
+    'Free with the code FREESCAN10: this is the account\'s first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.',
+    'Payment: a Stripe Checkout page',
+  ].join('\n')
+  const out = quoteLines(text).map(plain)
+  const table = out.filter((l) => /^(Repository|Price|Payment) +\S/.test(l))
+  assert.equal(table.length, 3, out.join('\n'))
+  const col = (l) => l.search(/ {3}\S/)
+  assert.ok(table.every((l) => col(l) === col(table[0])), `one alignment: ${table.join(' | ')}`)
+  const code = out.findIndex((l) => l.startsWith('Free with the code'))
+  assert.ok(code > out.findIndex((l) => l.startsWith('Payment')), 'after the table')
+})
+
+test('many tools: the question stays short and the names go above it', async () => {
+  const { summaryParts } = await import('../dist/commands/init.js')
+  const names = ['Claude Code', 'Cursor', 'Antigravity', 'Codex', 'Windsurf']
+  const p = summaryParts({ names, scope: 'user', skill: true, signIn: 'sign-in' })
+  assert.equal(p.question, 'Connect these 5 tools?')
+  assert.match(p.details, /Claude Code, Cursor, Antigravity, Codex, Windsurf/)
+  const few = summaryParts({ names: names.slice(0, 2), scope: 'user', skill: true, signIn: null })
+  assert.equal(few.question, 'Connect Claude Code and Cursor?')
+})
+
+test('a tool\'s remove command that finds nothing of Sekura\'s is "nothing to remove", not a failure', async () => {
+  const { remove } = await import('../dist/writers.js')
+  const bin = mkdtempSync(join(tmpdir(), 'sekura-v5-bin-'))
+  const droid = join(bin, 'droid-standin')
+  writeFileSync(droid, '#!/bin/sh\necho \'Server "sekura" not found in configuration\' >&2\nexit 1\n')
+  chmodSync(droid, 0o755)
+  const broken = join(bin, 'broken-standin')
+  writeFileSync(broken, '#!/bin/sh\necho "permission denied writing config" >&2\nexit 1\n')
+  chmodSync(broken, 0o755)
+  assert.equal(remove({ kind: 'command', bin: droid, add: [], remove: ['mcp', 'remove', 'sekura'] }).status, 'absent')
+  assert.equal(remove({ kind: 'command', bin: broken, add: [], remove: ['mcp', 'remove', 'sekura'] }).status, 'failed')
+})
+
+test('a wait ends at once when Sekura no longer accepts the key, instead of timing out as "no payment"', async () => {
+  const { waitFor } = await import('../dist/ui.js')
+  const { SignedOut } = await import('../dist/api.js')
+  let calls = 0
+  await assert.rejects(
+    waitFor('waiting', async () => { calls++; throw new SignedOut('connection is no longer valid') }, { timeoutMs: 5000, intervalMs: 10, skipOnEnter: false }),
+    (e) => e.name === 'SignedOut',
+  )
+  assert.equal(calls, 1)
+  let blips = 0
+  const r = await waitFor('waiting', async () => { if (++blips < 3) throw new Error('fetch failed'); return true }, { timeoutMs: 5000, intervalMs: 10, skipOnEnter: false })
+  assert.equal(r, 'done', 'a network blip is still asked again')
+})
+
+test('pay --plan <id> alone is accepted, and "pay" with neither asks for the plan id', async () => {
+  const { runPay } = await import('../dist/commands/pay.js')
+  process.env.SEKURA_HOME = mkdtempSync(join(tmpdir(), 'sekura-v5-home-'))
+  const lines = []
+  const orig = process.stderr.write.bind(process.stderr)
+  const origLog = console.log
+  process.stderr.write = (s) => { lines.push(String(s)); return true }
+  console.log = (...a) => lines.push(a.join(' '))
+  try {
+    assert.equal(await runPay(undefined, {}), 1)
+    assert.match(plain(lines.join('')), /pay --plan <id>/)
+    lines.length = 0
+    // Not signed in here: it gets past the link check to the sign-in check.
+    assert.equal(await runPay(undefined, { plan: 'p_1' }), 4)
+    assert.doesNotMatch(plain(lines.join('')), /Checkout link Sekura answered|Not a Stripe Checkout/)
+  } finally { process.stderr.write = orig; console.log = origLog }
+})

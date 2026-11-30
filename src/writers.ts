@@ -399,9 +399,22 @@ export function remove(t: Target): Outcome {
     case 'json': return removeJson(t)
     case 'toml': return removeToml(t)
     case 'yaml': return removeYaml(t)
-    case 'command': return runCommand(t.bin, t.remove)
+    case 'command': return removeCommand(t)
     case 'link': return { status: 'absent', where: t.href }
   }
+}
+
+/** A tool's own remove command, where "there was nothing of ours" is not a
+ *  failure. Factory Droid answers 'Server "sekura" not found in configuration'
+ *  and Devin 'not found in local project config', with a non-zero exit, so an
+ *  uninstall on a computer where neither had Sekura showed two red crosses
+ *  beside tools that said "nothing to remove" (Varsha's test v5, 30 November
+ *  2026). */
+const NOTHING_THERE = /\b(not found|no such (server|mcp)|does not exist|doesn't exist|not configured|no server named)\b/i
+function removeCommand(t: Extract<Target, { kind: 'command' }>): Outcome {
+  const r = runCommand(t.bin, t.remove)
+  if (r.status === 'failed' && 'why' in r && NOTHING_THERE.test(r.why) && !/command not found|ENOENT/i.test(r.why)) return { status: 'absent', where: r.where }
+  return r
 }
 
 /** Present, absent, or unknowable (a command's own store, or a file with comments). */

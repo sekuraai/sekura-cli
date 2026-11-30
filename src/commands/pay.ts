@@ -49,14 +49,20 @@ export async function runAbandon(planId: string | undefined): Promise<number> {
 
 export async function runPay(link: string | undefined, opts: PayOptions = {}): Promise<number> {
   if (opts.abandon) return runAbandon(opts.plan)
-  if (!link) { say(`${cross} Give the Checkout link Sekura answered with: npx sekura@latest pay <checkout-link> --plan <id>`); return PAY_EXIT.badLink }
-  const url = openableLink(link)
-  if (!url) {
-    say(`${cross} Not a Stripe Checkout or Sekura link, so it was not opened: ${link}`)
-    return PAY_EXIT.badLink
+  // `pay --plan <id>` alone waits on a payment already open in the browser.
+  // The printed "To wait for it again" command carried the whole Checkout
+  // link, unquoted, and wrapped over three lines; pasted, zsh ran the link
+  // and --plan as commands of their own (Varsha's test v5, 30 November 2026).
+  if (!link && !opts.plan) { say(`${cross} Give the plan id Sekura answered with: npx sekura@latest pay --plan <id>`); return PAY_EXIT.badLink }
+  if (link) {
+    const url = openableLink(link)
+    if (!url) {
+      say(`${cross} Not a Stripe Checkout or Sekura link, so it was not opened: ${link}`)
+      return PAY_EXIT.badLink
+    }
+    const opened = opts.open === false ? false : openBrowser(url.href)
+    sayOpened(url, opened)
   }
-  const opened = opts.open === false ? false : openBrowser(url.href)
-  sayOpened(url, opened)
   const key = readKey()
   if (!opts.plan || !key) {
     say(`${dot} ${key ? 'No plan id was given' : 'Not signed in here (npx sekura@latest login)'}, so this terminal cannot tell when the payment lands. After paying: npx sekura@latest plans`)
@@ -82,8 +88,8 @@ export async function runPay(link: string | undefined, opts: PayOptions = {}): P
 }
 
 export const payCommand = new Command('pay')
-  .description('Open a Stripe Checkout link from a Sekura quote in your browser and wait until the payment lands.')
-  .argument('[checkout-link]', 'the Checkout link Sekura answered with')
+  .description('Wait until a payment lands: give the plan id, and the Checkout link to open it in your browser.')
+  .argument('[checkout-link]', 'the Checkout link Sekura answered with, to open (optional)')
   .option('--plan <id>', 'the plan id from the same answer, to wait on')
   .option('--timeout <minutes>', 'how long to wait', '9')
   .option('--no-open', 'print the link instead of opening it')

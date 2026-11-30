@@ -198,11 +198,13 @@ export function quoteLines(text: string, repo?: string): string[] {
   let inAuth = false
   let titleNext = false
   const facts: [string, string][] = []
+  const held: string[] = []
   const flushFacts = () => {
     if (!facts.length) return
     const w = Math.max(...facts.map(([k]) => k.length))
     for (const [k, v] of facts) out.push(`${c.dim(k.padEnd(w))}   ${v}`)
     facts.length = 0
+    if (held.length) { out.push('', ...held); held.length = 0 }
   }
   for (const raw of personText(text, repo).split('\n')) {
     const line = raw.trimEnd()
@@ -228,6 +230,11 @@ export function quoteLines(text: string, repo?: string): string[] {
       facts.push([fact[1], value])
       continue
     }
+    // The promotion-code sentence comes between Price and Payment; printed
+    // where it came, it split the table in two, and the second half lost the
+    // first half's alignment (Varsha's test v5, 30 November 2026, F6). It
+    // follows the table instead.
+    if (facts.length && /^Free with the code /.test(line)) { held.push(line); continue }
     const nothing = /^(.*?)\s*(Nothing has been (?:started|changed|cancelled)(?: or charged)?(?: yet)?\.)$/.exec(line)
     if (nothing && nothing[1]) { flushFacts(); out.push(nothing[1], c.dim(nothing[2])); continue }
     flushFacts()
@@ -405,5 +412,5 @@ export async function afterStart(key: string, o: StartOutcome, opts: FollowOptio
     if (abandoned === 'abandoned') throw new Exit(EXIT.declined, '', { planId: o.planId })
     if (abandoned === 'paid') { say(`${dot} The scan starts within a few minutes: npx sekura@latest scans`); return }
   }
-  throw new Exit(exitCodeOfStart(o) as typeof EXIT.stoppedWaiting, `No payment yet. The Checkout link stays valid for 24 hours, and the scan starts as soon as it is paid:\n    ${o.checkoutUrl}${o.planId ? `\n  To wait for it again: npx sekura@latest pay ${o.checkoutUrl} --plan ${o.planId} --no-open` : ''}`, { planId: o.planId, checkoutUrl: o.checkoutUrl })
+  throw new Exit(exitCodeOfStart(o) as typeof EXIT.stoppedWaiting, `No payment yet. The Checkout link stays valid for 24 hours, and the scan starts as soon as it is paid:\n    ${o.checkoutUrl}${o.planId ? `\n  To wait for it again: npx sekura@latest pay --plan ${o.planId}` : ''}`, { planId: o.planId, checkoutUrl: o.checkoutUrl })
 }

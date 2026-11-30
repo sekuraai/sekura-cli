@@ -68,7 +68,14 @@ function doneLine(s: { kind: string; tool?: Tool; path?: string; target?: { kind
 export function summaryParts(o: { names: string[]; scope: Scope; skill: boolean; signIn: 'sign-in' | 'saved' | null }): { question: string; details: string } {
   const where = o.scope === 'user' ? 'Every project' : 'This project only'
   const sign = o.signIn === 'sign-in' ? ' · sign in with GitHub' : o.signIn === 'saved' ? ' · saved sign-in' : ''
-  return { question: `Connect ${and(o.names)}?`, details: `${where} · ${o.skill ? 'with' : 'no'} skill${sign}` }
+  // More than three tools is too long a question for one line: fourteen named
+  // in it wrapped back to the left edge (Varsha's test v5, F3). The names go
+  // on the details line, which may wrap, and the question stays short.
+  const many = o.names.length > 3
+  const details = `${where} · ${o.skill ? 'with' : 'no'} skill${sign}`
+  return many
+    ? { question: `Connect these ${o.names.length} tools?`, details: `${o.names.join(', ')}\n  ${details}` }
+    : { question: `Connect ${and(o.names)}?`, details }
 }
 
 export function summary(o: { names: string[]; scope: Scope; skill: boolean; signIn: 'sign-in' | 'saved' | null }): string {
@@ -222,7 +229,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       step('Choose tools')
       const names = chosen.map((id) => toolById(id)?.name ?? id)
       const parts = summaryParts({ names, scope, skill, signIn: login ? (hasKey ? 'saved' : 'sign-in') : null })
-      say(`  ${c.dim(parts.details)}`)
+      for (const l of parts.details.split('\n')) say(`  ${c.dim(l.trim())}`)
       const answer = await select<'yes' | 'edit' | 'no'>({
         message: parts.question,
         choices: [

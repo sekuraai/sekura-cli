@@ -220,7 +220,7 @@ export async function startWithPayment(key: string, op: string, args: Json, opts
     const planId = typeof due.planId === 'string' && due.planId ? due.planId : null
     const opened = openLink(url.href, { browser: opts.browser })
     if (!opened.opened && !interactive()) {
-      throw new Exit(EXIT.paymentNeedsBrowser, `Payment needs a browser. Open this link to pay; the scan starts once it is paid: ${url.href}${planId ? `\n  To wait for it here: npx sekura@latest pay ${url.href} --plan ${planId} --no-open` : ''}`, { checkoutUrl: url.href, planId })
+      throw new Exit(EXIT.paymentNeedsBrowser, `Payment needs a browser. Open this link to pay; the scan starts once it is paid: ${url.href}${planId ? `\n  To wait for it here: npx sekura@latest pay --plan ${planId}` : ''}`, { checkoutUrl: url.href, planId })
     }
     ;(opts.sayLink ?? sayCheckout)(opened, url)
     if (!planId) return { kind: 'payment-pending', why: 'no-plan', planId: null, checkoutUrl: url.href }
