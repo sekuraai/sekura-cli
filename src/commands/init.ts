@@ -53,6 +53,14 @@ export function isProjectDir(cwd: string): boolean {
 const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 /** The one question: everything init will do, in a sentence. */
+/** What a finished step says: the tool and where, never the command line
+ *  with its key. */
+function doneLine(s: { kind: string; tool?: Tool; path?: string; target?: { kind: string; path?: string } }, where: string): string {
+  if (s.kind === 'tool' && s.tool) return s.target?.path ? `${s.tool.name}  ${c.dim(tilde(s.target.path))}` : s.tool.name
+  if (s.kind === 'skill') return `Skill  ${c.dim(tilde(where))}`
+  return tilde(where)
+}
+
 /** The question and its details apart: the details go on a dim line above,
  *  so the question stays short enough not to wrap. */
 export function summaryParts(o: { names: string[]; scope: Scope; skill: boolean; signIn: 'sign-in' | 'saved' | null }): { question: string; details: string } {
@@ -121,7 +129,7 @@ async function firstScan(repo: string, opts: InitOptions, cwd: string, key: stri
     }
     return undefined
   }
-  const go = await ask(`See the quote for a first scan of ${repo}? Nothing starts and nothing is charged unless you then agree.`, { default: true, short: 'See the quote?' })
+  const go = await ask(`See the quote for your first scan of ${repo}?`, { default: true, short: 'See the quote?' })
   if (!go) { say(`  No scan started. When you are ready: npx sekura@latest scan ${repo}`); return undefined }
   try {
     await runScan(repo, { browser: opts.browser, cwd })
@@ -168,7 +176,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       say(present === true ? `${tick} ${t.name}  ${c.dim('connected')}` : `${warn} ${t.name}  ${c.dim('needs setup')}`)
     }
     const missing = TOOLS.length - detected.length
-    if (missing > 0) say(`  ${c.dim('○')} ${c.dim(`${missing} other supported tools not found (${DOCS})`)}`)
+    if (missing > 0) say(`  ${c.dim(`○ ${missing} more supported tools, not installed here`)}`)
   }
   let scope: Scope = opts.scope ?? 'user'
   const inProject = isProjectDir(cwd)
@@ -280,7 +288,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     try {
       const made = await toolKeyFor(session)
       toolKey = made.key
-      if (made.minted) say(`${tick} Made a separate key for your coding tools ("${toolKeyName()}"); your sign-in key stays in ${credentialsPath()}`)
+      if (made.minted) say(`${tick} Key for your coding tools  ${c.dim(toolKeyName())}`)
     } catch (e) {
       if (session.kind === 'cli') throw new Exit(EXIT.error, `Could not make a key for your coding tools, so nothing was changed: ${messageFor(e)}`)
       toolKey = session.key
@@ -296,9 +304,9 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   for (const s of plan.steps) {
     const r = applyStep(s)
     switch (r.status) {
-      case 'written': case 'ran': written++; say(`${tick} ${r.where}`); break
+      case 'written': case 'ran': written++; say(`${tick} ${doneLine(s, r.where)}`); break
       case 'removed': case 'absent': break
-      case 'unchanged': say(`${tick} ${r.where} (already there)`); break
+      case 'unchanged': say(`${tick} ${doneLine(s, r.where)}  ${c.dim('already set up')}`); break
       case 'by-hand': byHand++; say(`${cross} ${r.where}: ${r.why}`); if (r.snippet) say(r.snippet.split('\n').map((l) => '      ' + l).join('\n')); break
       case 'failed': failed++; say(`${cross} ${r.where}: ${r.why}`); break
     }
@@ -344,7 +352,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     const ready = [...signIns].filter(([, how]) => how === null).map(([name]) => name)
     const pending = [...signIns].filter(([, how]) => how !== null)
     const confirmed = !!session?.account || reachable === true
-    if (ready.length) say(confirmed ? `${tick} Signed in: ${ready.join(', ')}` : `${dot} Key given, not yet confirmed (Sekura did not answer): ${ready.join(', ')}`)
+    if (ready.length) say(confirmed ? `${tick} Ready: ${ready.join(', ')}` : `${dot} Key given, not yet confirmed (Sekura did not answer): ${ready.join(', ')}`)
     if (pending.length) {
       say('  Sign in once per tool:')
       for (const [name, how] of pending) say(`${dot} ${name}: ${how}`)

@@ -81,12 +81,12 @@ test('Droid on an old address is removed and added again', { skip }, async () =>
   assert.deepEqual(calls('droid').filter((c) => !c.startsWith('mcp list')), [`mcp add sekura ${ENDPOINT} --type http`, 'mcp remove sekura', `mcp add sekura ${ENDPOINT} --type http`])
 })
 
-test('Droid already on this address reads "already there"', { skip }, async () => {
+test('Droid already on this address reads "already set up"', { skip }, async () => {
   rmSync(join(BIN, 'droid.calls'), { force: true })
   said = ''
   const r = await runInit({ yes: true, scope: 'user', tools: 'factory', skill: false, cwd: PROJECT, verify: false })
   assert.equal(r.written, 0)
-  assert.match(said, /droid mcp list \(already there\)/)
+  assert.match(said, /already set up/)
   assert.ok(!calls('droid').includes('mcp remove sekura'))
 })
 

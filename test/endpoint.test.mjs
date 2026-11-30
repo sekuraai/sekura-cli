@@ -109,9 +109,9 @@ test('a bad SEKURA_ENDPOINT or --endpoint stops the CLI before anything happens'
   for (const address of ['https://dev.sekura.ai', 'https://dev.sekura.ai/', 'https://dev.sekura.ai/mcp']) {
     const ok = cli(['status', '--no-verify', '--endpoint', address], { SEKURA_HOME: HOME, HOME })
     assert.equal(ok.status, 0, ok.stderr)
-    assert.match(ok.stderr, /Sekura server: https:\/\/dev\.sekura\.ai\/mcp \(from (--endpoint or )?SEKURA_ENDPOINT\)/, address)
+    assert.match(ok.stderr, /Server: dev\.sekura\.ai/, address)
   }
   const env2 = cli(['status', '--no-verify'], { SEKURA_HOME: HOME, HOME, SEKURA_ENDPOINT: 'https://dev.sekura.ai' })
   assert.equal(env2.status, 0, env2.stderr)
-  assert.match(env2.stderr, /Sekura server: https:\/\/dev\.sekura\.ai\/mcp /)
+  assert.match(env2.stderr, /Server: dev\.sekura\.ai/)
 })

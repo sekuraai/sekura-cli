@@ -77,7 +77,7 @@ test('init --yes with a saved key writes it into every user entry that takes a h
   assert.ok(calls.some((c) => c.tool === 'getAccount' && c.auth === BEARER), 'the key was checked with Sekura')
   assert.ok(calls.some((c) => c.tool === 'listRepositories'), 'and the repositories listed')
   assert.match(said, /Signed in to Sekura as dev@example\.test/)
-  assert.match(said, /Signed in: Claude Code/)
+  assert.match(said, /Ready: Claude Code/)
   assert.doesNotMatch(said, /free (first )?scan/i, 'the CLI offers no free scan in its own words; only a quote from Sekura can')
   assert.match(said, /Scan from your coding tool \(/)
   assert.match(said, /Or from this terminal: npx sekura@latest scan acme\/api/)

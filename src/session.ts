@@ -107,29 +107,28 @@ async function legacySession(flags: SignInFlags): Promise<Session | null> {
 
 export async function signInFresh(flags: SignInFlags = {}): Promise<Session | null> {
   if (flags.legacy) return legacySession(flags)
-  say()
   let stop = () => {}
   try {
     const signed = await signInWithGithub({
       browser: flags.browser,
       onCode: (c) => {
-        say('  Sign in to Sekura with GitHub. Your code:')
+        say('  Sign in with GitHub. Your code:')
         say()
         say(`      ${c.userCode}${c.copied ? '    (copied to your clipboard)' : ''}`)
         say()
         say(c.opened.opened
-          ? `  Opening ${c.uri} in your browser. Enter the code there and approve.`
+          ? `  Opening ${c.uri}. Enter the code there and approve.`
           : `  On any device, open ${c.uri}, enter the code and approve.`)
         say()
         const minutes = Math.max(1, Math.round(c.expiresIn / 60))
-        stop = spinner(`Waiting for you to approve on github.com… the code expires in ${minutes} min; Ctrl-C to stop`)
+        stop = spinner(`Waiting for approval on github.com (code expires in ${minutes} min)`)
       },
     })
     stop()
     let account: Account | null = null
     try { account = await getAccount(signed.key) } catch { account = null }
     const where = saveKey(signed.key, account?.email ?? signed.account?.email, 'cli')
-    say(`${tick} Signed in to Sekura as ${who(account ?? signed.account, signed.key)}${signed.account?.created ? ' (new Sekura account)' : ''}; the key (${redact(signed.key)}) is kept in ${where}`)
+    say(`${tick} Signed in as ${who(account ?? signed.account, signed.key)}${signed.account?.created ? '  (new account)' : ''}`)
     return { key: signed.key, account, kind: 'cli', fresh: true, githubLogin: signed.account?.login ?? null }
   } catch (e) {
     stop()

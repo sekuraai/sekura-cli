@@ -104,7 +104,7 @@ test('init reuses the saved key: no new sign-in, no new key, and the links name 
   assert.ok(!calls.some((c) => c.url.includes('/oauth/')), 'nothing was registered or minted')
   assert.equal(stored().keys[ENDPOINT].key, KEY)
   assert.equal(JSON.parse(readFileSync(join(HOME, '.cursor', 'mcp.json'), 'utf8')).mcpServers.sekura.headers.Authorization, `Bearer ${KEY}`)
-  assert.match(said, /Sekura server: https:\/\/dev\.sekura\.ai\/mcp \(from (--endpoint or )?SEKURA_ENDPOINT\)/)
+  assert.match(said, /Server: dev\.sekura\.ai/)
   assert.match(said, /Docs and every other tool: https:\/\/dev\.sekura\.ai\/connect\//)
   assert.doesNotMatch(said, /https:\/\/sekura\.ai/, 'production is named nowhere')
   assert.ok(!said.includes(KEY))
@@ -116,7 +116,7 @@ test('status checks the dev server, not production', async () => {
   await runStatus({ cwd: PROJECT })
   assert.ok(calls.some((c) => c.url === 'https://dev.sekura.ai/mcp' && c.method === 'POST' && !c.tool && c.auth === `Bearer ${KEY}`), 'the endpoint check, with the key')
   assert.ok(calls.every((c) => c.url.startsWith(DEV)), calls.map((c) => c.url).join(', '))
-  assert.match(said, /https:\/\/dev\.sekura\.ai\/mcp answers and takes your key/)
+  assert.match(said, /Connected to dev\.sekura\.ai/)
   assert.doesNotMatch(said, /https:\/\/sekura\.ai/)
 })
 

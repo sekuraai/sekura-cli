@@ -1,4 +1,4 @@
-# Installer text, 0.5.4 (for editing)
+# Installer text, 0.5.6 (for editing)
 
 Everything a first-time person reads when they run
 `npx sekura@latest`, in the order they see it. Edit the wording in place; leave
@@ -20,7 +20,7 @@ Sets up Sekura in your coding tools and gets your first scan ready.
 You sign in once here; your tools use the same sign-in.
 Nothing is scanned or charged until you agree.  (dim)
 
-Sekura server: {https://dev.sekura.ai/mcp} (from --endpoint or SEKURA_ENDPOINT)   (only when not production)
+Server: {dev.sekura.ai}   (dim; only when not production)
 ```
 
 ## 1. Detect tools
@@ -28,7 +28,7 @@ Sekura server: {https://dev.sekura.ai/mcp} (from --endpoint or SEKURA_ENDPOINT) 
 ```
 ✓ {Claude Code}  connected                   (when Sekura is already set up there)
 ⚠ {Cursor}  needs setup
-○ {11} other supported tools not found ({https://sekura.ai/connect/})   (dim)
+○ {11} more supported tools, not installed here   (dim)
 ```
 
 *(only when no tool is found)*
@@ -41,7 +41,8 @@ You can still set up your Sekura account here.
 ## 2. Choose tools
 
 ```
-? Connect {Claude Code, Cursor and Antigravity}? (every project, with skill, sign in with GitHub)
+Every project · with skill · sign in with GitHub   (dim)
+? Connect {Claude Code, Cursor and Antigravity}?
 ❯ Yes
   Choose: tools, where, skill, sign-in
   No, change nothing
@@ -77,14 +78,14 @@ Nothing else is changed.  (dim)
 ## 4. Sign in
 
 ```
-Sign in to Sekura with GitHub. Your code:
+Sign in with GitHub. Your code:
 
     {58E7-19FC}    (copied to your clipboard)
 
-Opening https://github.com/login/device in your browser. Enter the code there and approve.
-⠋ Waiting for you to approve on github.com… the code expires in {15} min; Ctrl-C to stop
+Opening https://github.com/login/device. Enter the code there and approve.
+⠋ Waiting for approval on github.com (code expires in {15} min)
 
-✓ Signed in to Sekura as {sudhir@sekura.ai} (new Sekura account); the key ({sek_live_…kM6B}) is kept in {~/.config/sekura/credentials.json}
+✓ Signed in as {sudhir@sekura.ai}  (new account)
 ```
 
 *(when it fails)*
@@ -96,12 +97,13 @@ The sign-in did not finish, so nothing was changed. Run npx sekura@latest again 
 ## 5. Connect tools
 
 ```
-✓ Made a separate key for your coding tools ("{name}"); your sign-in key stays in {~/.config/sekura/credentials.json}
-✓ {claude mcp add …}
-✓ {~/.cursor/mcp.json}
-✓ {~/.gemini/config/mcp_config.json}
-✓ {~/.claude/skills/sekura/SKILL.md}
-✓ https://dev.sekura.ai/mcp answers and takes your key
+✓ Key for your coding tools  {name}   (name dim)
+✓ Claude Code
+✓ Cursor  ~/.cursor/mcp.json   (path dim)
+✓ Antigravity  ~/.gemini/config/mcp_config.json
+✓ Skill  ~/.claude/skills/sekura/SKILL.md
+✓ Connected to {dev.sekura.ai}
+   ("already set up", dim, after a tool that was already connected)
 ```
 
 ## 6. Terms
@@ -155,7 +157,7 @@ Opened {https://github.com/apps/sekura-ai-red-team-dev/installations/new}
 ## 8. First scan
 
 ```
-? See the quote for a first scan of {findsekura/DVWA}? Nothing starts and nothing is charged unless you then agree. (y/n)
+? See the quote for your first scan of {findsekura/DVWA}? (y/n)
 ```
 
 **(server)** the quote, as the installer prints it:
@@ -204,7 +206,7 @@ Your first scan is free. Start it on the website: {https://dev.sekura.ai/app/sta
 ## 9. Next steps
 
 ```
-✓ Signed in: {Claude Code, Cursor, Antigravity}
+✓ Ready: {Claude Code, Cursor, Antigravity}
 
 In each tool:
 · Claude Code: start a new Claude Code session, then type /sekura.

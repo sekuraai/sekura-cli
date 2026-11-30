@@ -62,7 +62,7 @@ export const SUPPORT = 'support@sekura.ai'
 /** One line naming the server, for a run that is not against production. */
 export const serverNote = (): string | null =>
   ENDPOINT === PRODUCTION ? null
-    : `Sekura server: ${ENDPOINT} (${ENDPOINT_SOURCE === 'env' ? 'from --endpoint or SEKURA_ENDPOINT' : 'where your saved key is from; set SEKURA_ENDPOINT to use another'})`
+    : `Server: ${new URL(ENDPOINT).host}${ENDPOINT_SOURCE === 'env' ? '' : ' (your saved sign-in; SEKURA_ENDPOINT picks another)'}`
 
 /** VS Code's user directory, where Copilot's `mcp.json` lives. */
 export function codeUserDir(h = home()): string {

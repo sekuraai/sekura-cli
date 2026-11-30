@@ -17,7 +17,7 @@ async function verifyWithKey(endpoint: string, key: string, signal: AbortSignal)
     signal,
     redirect: 'manual',
   })
-  if (r.status === 200) return { ok: true, detail: `${endpoint} answers and takes your key` }
+  if (r.status === 200) return { ok: true, detail: `Connected to ${new URL(endpoint).host}` }
   if (r.status === 401) return { ok: false, detail: `${endpoint} answers, but no longer takes your saved key: run npx sekura@latest login` }
   if (r.status === 403) return { ok: false, detail: `${endpoint} answers, but refuses your key (HTTP 403); run npx sekura@latest doctor` }
   return { ok: false, detail: `${endpoint} answered HTTP ${r.status}, not the Sekura server; check the address, or try again in a minute` }
