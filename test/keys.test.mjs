@@ -112,7 +112,7 @@ test('status checks the dev server, not production', async () => {
   await runStatus({ cwd: PROJECT })
   assert.ok(calls.some((c) => c.url === 'https://dev.sekura.ai/mcp' && c.method === 'GET'), 'the endpoint check')
   assert.ok(calls.every((c) => c.url.startsWith(DEV)), calls.map((c) => c.url).join(', '))
-  assert.match(said, /https:\/\/dev\.sekura\.ai\/mcp answers 401/)
+  assert.match(said, /https:\/\/dev\.sekura\.ai\/mcp is reachable/)
   assert.doesNotMatch(said, /https:\/\/sekura\.ai/)
 })
 

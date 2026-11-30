@@ -14,7 +14,11 @@ export async function verifyEndpoint(endpoint = ENDPOINT, timeoutMs = 8000): Pro
   try {
     const r = await fetch(endpoint, { method: 'GET', headers: { accept: 'application/json' }, signal: ctl.signal, redirect: 'manual' })
     const type = r.headers.get('content-type') || ''
-    if (r.status === 401 && type.includes('json')) return { ok: true, detail: `${endpoint} answers 401 (sign-in required), as it should before you sign in` }
+    // The check sends no key on purpose, so a 401 says only that the server is
+    // there. Worded as the 401 itself, it printed "as it should before you
+    // sign in" straight after "Signed in to Sekura" (29 November 2026), and
+    // read as the sign-in having failed. The key was proved by that sign-in.
+    if (r.status === 401 && type.includes('json')) return { ok: true, detail: `${endpoint} is reachable` }
     if (r.status === 200) return { ok: true, detail: `${endpoint} answers 200` }
     return { ok: false, detail: `${endpoint} answered ${r.status} ${type || ''}`.trim() }
   } catch (e) {
