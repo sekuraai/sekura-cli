@@ -53,8 +53,8 @@ the first word:
   is already on, it is a schedule change only: `quoteSchedule`, then the two-step
   rule (`updateSchedule`), never `quotePlanChange`. Otherwise `quotePlanChange` and
   the two-step rule (`changePlan`). Say the money as the quote does: an upgrade
-  charges the difference for the rest of the month now; a downgrade charges nothing
-  until the renewal.
+  charges the whole difference between the two monthly prices now; a downgrade
+  charges nothing. The renewal date does not change.
 - `schedule <owner/repo>`: `quoteSchedule` for that repository with the schedule
   the user gives (ask for one if they gave none), then the two-step rule.
 - `plans`: `getPlans`. `billing`: `getBilling`.
@@ -110,7 +110,7 @@ Quote, then confirm. The quote changes nothing and charges nothing:
 - `quoteScan` → `startScan`: a one-time scan of one repository.
 - `quoteAlways` → `startAlways`: a monthly plan (Weekly or More frequently) for one repository.
 - `quoteSchedule` → `updateSchedule`: change when a repository on a monthly plan is scanned. It charges nothing.
-- `quotePlanChange` → `changePlan`: move a repository between Weekly and More frequently. Moving up charges the difference for the rest of the month now; moving down charges nothing until the renewal.
+- `quotePlanChange` → `changePlan`: move a repository between Weekly and More frequently. Moving up charges the whole difference between the two monthly prices now and keeps the renewal date; moving down charges nothing and refunds nothing, and the lower price applies from the renewal.
 - `quoteRunNow` → `runNow`: run a monthly plan's next scan now: brought forward on a schedule, started on demand. It is one of the plan's own runs, so there is no charge. Over the plan's limit it is refused with the first day a scan may start; tell the user that day.
 
 Preview, then act. The preview cancels nothing:
