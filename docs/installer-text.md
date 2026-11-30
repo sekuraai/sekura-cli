@@ -1,4 +1,4 @@
-# Installer text, 0.5.7 (for editing)
+# Installer text, 0.5.10 (for editing)
 
 Everything a first-time person reads when they run
 `npx sekura@latest`, in the order they see it. Edit the wording in place; leave
@@ -28,7 +28,7 @@ Server: {dev.sekura.ai}   (dim; only when not production)
 ```
 ✓ {Claude Code}  connected                   (when Sekura is already set up there)
 ⚠ {Cursor}  needs setup
-○ {11} more supported tools, not installed here   (dim)
+○ {11} more supported tools, not installed here   (dim; "1 more supported tool" for one)
 ```
 
 *(only when no tool is found)*
@@ -53,7 +53,7 @@ Every project · with skill · sign in with GitHub   (dim)
 ? Which tools?                               (tick list of the detected tools)
 ? Where?
   Every project (your user settings)
-  This project only ({~/projects/app})
+  This project only ({~/projects/app})       (outside a project folder: shown, not pickable, "(run it inside a project folder)")
 ? Install the skill? It teaches your agent to quote every scan first. (y/n)
 ? Sign in to Sekura after the review? Your tools use the same sign-in. (y/n)
 ```
@@ -70,6 +70,7 @@ Every project · with skill · sign in with GitHub   (dim)
 · Skill: ~/.claude/skills/sekura/SKILL.md
 · Skill: ~/.agents/skills/sekura/SKILL.md
 · Then: Terms, GitHub App, a repository, your first scan (quoted before it starts)
+                                             (only what is still to do: a returning person sees "Then: a repository")
 Nothing else is changed.  (dim)
 
 ? Apply? (y/n)
@@ -125,6 +126,8 @@ Version {tos-2026-11-c+pp-2026-10-a}                  (dim)
 ✓ Terms accepted (version {tos-2026-11-c+pp-2026-10-a})
 ```
 
+*(Terms already accepted)* `✓ Terms already accepted (version {tos-2026-11-c+pp-2026-10-a})`
+
 *(after "Not now")* `· Terms not accepted yet. A scan cannot start before that: run npx sekura@latest terms when you are ready.`
 
 ## 7. GitHub App and repository
@@ -135,7 +138,8 @@ Version {tos-2026-11-c+pp-2026-10-a}                  (dim)
 ? Install the Sekura GitHub App?
 ❯ Yes, open github.com (GitHub asks which repositories)
   Not now
-Opened {https://github.com/apps/sekura-ai-red-team-dev/installations/new}
+Opened github.com in your browser.
+   (when the browser did not open: "Open this link to install it:" and the link on its own line)
 ⠋ Waiting for the GitHub App install… press Enter to skip
 ✓ The Sekura GitHub App is installed
 ```
@@ -174,6 +178,7 @@ Nothing has been started or charged.
 
 Repository   {findsekura/DVWA}
 Price        Free, your first scan (no card needed)
+Payment      {Visa •••• •••• •••• 4242 (default) or a Stripe Checkout page}   (paid scans only)
 
 Authorization to test
 
@@ -199,10 +204,9 @@ Version single-scan-2026-11-a
 
 ```
 ? Do you agree, and start the scan of {findsekura/DVWA}? (y/n)
+**(server)** what started, in plain words: `Your first scan is free: nothing is charged. The free first scan of {findsekura/DVWA} has started and is queued (scan id {…}). The report is emailed to {you@example.com} when it finishes. Your authorization is recorded on your account.`
 ✓ The scan of {findsekura/DVWA} started. Scan id {…}.
-· queued
-· running
-⠋ Scan {id} is running (Enter stops watching; the scan carries on)
+⠋ Scan {id} is {queued} (Enter stops watching; the scan carries on)   (one line; the state changes in place)
 ✓ {3} findings: {1 high, 2 medium}
     1. [high] {title} — {file:line}
 ✓ Report saved to {./sekura-report-….pdf}
@@ -230,6 +234,34 @@ Scan from your coding tool (quoted first, starts only when you agree):
 · Claude Code: /sekura scan {findsekura/DVWA}    (/sekura help lists every command)
 · Cursor: ask "scan {findsekura/DVWA} with Sekura"
 Or from this terminal: npx sekura@latest scan {findsekura/DVWA}
+   (against any server but sekura.ai, every printed command reads "npx sekura@latest --endpoint {https://dev.sekura.ai} …")
 
 Docs and every other tool: {https://sekura.ai/connect/}   (dim)
 ```
+
+---
+
+## Monthly plans (`plan start`, `plan change`, `plan schedule`)
+
+```
+? When should it scan?
+❯ On a day and time each week
+  On demand: you start each scan yourself with sekura plan run (at most once in seven days)
+? Time zone? ({America/New_York})            (this machine's zone; any IANA zone)
+? Which day? Monday
+? At what time (24-hour, {America/New_York})? 09:00
+```
+
+*(when Sekura cannot use the schedule)* `✗ That schedule cannot be used: {reason}. Nothing was changed or charged. Choose another:` and the questions again.
+
+The plan-change quote opens `Sekura would move {o/r} to {More frequently}. Here is the change.`, then `Nothing has been changed or charged.` (dim) and the aligned `Repository`, `Plan now`, `New plan`, `Schedule`, `Charged today` lines.
+
+## Paying on Stripe Checkout
+
+```
+✓ Opened Stripe Checkout in your browser.
+⠋ Waiting for the payment to complete in your browser (Enter to stop waiting)
+✓ Payment received. The scan of {o/r} started: scan id {…} (queued).
+```
+
+*(Enter, then "Cancel this payment?" yes)* `✓ The payment was cancelled. Nothing was charged, and you can ask again whenever you like.` and nothing after it.

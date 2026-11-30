@@ -19,7 +19,7 @@ The GitHub-code sign-in, the Terms in the terminal, the report download and a fr
 ## What a first run does
 
 1. **Detects** the tools on this machine: Claude Code, Cursor, GitHub Copilot in VS Code, OpenAI Codex, Kiro, Cline, Zed, Antigravity, OpenCode, JetBrains Junie, Factory Droid, Tabnine, Devin and Goose. With none found it says how to name one (`--tools`) and carries on with your account.
-2. **Asks one question**, with every detected tool, your user configuration, the skill and the sign-in as the defaults: `Connect Claude Code, Cursor and OpenAI Codex for every project, with the skill, and sign in to Sekura?` Answer **Yes**, **No**, or **Edit** to choose each one. A flag answers its own question and skips it.
+2. **Asks one question**, with every detected tool, your user configuration, the skill and the sign-in as the defaults: `Connect Claude Code, Cursor and OpenAI Codex for every project, with the skill, and sign in to Sekura?` Answer **Yes**, **No**, or **Choose** to pick the tools, where (every project, or this project only when run inside one), the skill and the sign-in. A flag answers its own question and skips it.
 3. **Shows the plan** before anything happens: each file and the exact entry, or the tool's own command, with `Authorization: Bearer <your key, after sign-in>` where the key will go (a key you already have is shown as `sek_live_…abcd`). Then it asks **Apply?**
 4. **Signs you in.** It prints a code, copies it to your clipboard and opens `github.com/login/device`; you enter the code and approve. Over SSH, in a container, or with `--no-browser`, it prints the address instead of opening it. If the sign-in does not finish, nothing is written and the run stops with exit code 4.
 5. **Writes the tool entries and the skill**, one step at a time, saying what each did. Your tools get a key of their own (see Your keys). Files that are not plain JSON (Zed's `settings.json` with comments, for one) are never rewritten; you are shown the lines to add. Codex and Devin cannot take a key in their configuration, so the CLI prints the one command that signs each in (`codex mcp login sekura`, `devin mcp login sekura`).
@@ -35,7 +35,7 @@ The GitHub-code sign-in, the Terms in the terminal, the report download and a fr
 | Command | What it does |
 |---|---|
 | `sekura`, `sekura init` | The first run above. |
-| `login`, `logout` | Sign in with a GitHub code and give your connected tools their key; `logout` revokes the sign-in key on Sekura and forgets it here. |
+| `login`, `logout` | Sign in with a GitHub code and give your connected tools their key, and nothing more; `logout` revokes the sign-in key on Sekura and forgets it here. |
 | `status` (alias `account`) | Your account (sign-in, Terms, email, GitHub App, repositories, plans, cards) and which tools here are connected. |
 | `doctor` | The same checklist, with the command to run for each thing that is not ready. Exits 4 when signed out, 5 when the account is not ready. |
 | `terms` | Show the Terms and accept them. `--json` prints the version and text hash. |
@@ -45,9 +45,9 @@ The GitHub-code sign-in, the Terms in the terminal, the report download and a fr
 | `scans` | Your scans and their status. |
 | `findings <id>`, `report <id>` | A scan's findings; the report saved to a file (`-o` names it, `--open` opens it). |
 | `plans` | Repositories on a monthly plan. |
-| `plan start [repo]` | Start a monthly plan: `--tier weekly` (Weekly) or `--tier frequent` (More frequently), with `--weekday`, `--every`, `--time`, `--tz` or `--on-demand`. |
+| `plan start [repo]` | Start a monthly plan: `--tier weekly` (Weekly) or `--tier frequent` (More frequently), with `--weekday`, `--every`, `--time`, `--tz` or `--on-demand`. In a terminal it asks for each one, the time zone with this machine's as the default, and asks again when Sekura cannot use a schedule. |
 | `plan schedule [repo]`, `plan run [repo]`, `plan cancel [repo]` | Change when a plan runs, run its next scan now, end it. Each is shown first. |
-| `billing [--open]` | Your saved cards, masked, and your active plans. `--open` opens Stripe to add or change a card and waits for the change. |
+| `billing [--open]` | Your saved cards, masked, and your monthly plans. `--open` opens Stripe to add or change a card and waits for the change. |
 | `pay [link] --plan <id>` | Open a Checkout link from a quote and wait for the payment; `--abandon --plan <id>` cancels a pending one. |
 | `uninstall` | Remove the entries, the skill and the guidance block, and revoke the saved keys. |
 
@@ -130,6 +130,8 @@ SEKURA_ENDPOINT=https://dev.sekura.ai npx sekura@latest init
 npx sekura@latest init --endpoint http://127.0.0.1:8787
 ```
 
+Against any server other than `sekura.ai`, every command the CLI prints carries `--endpoint <server>`, so it reaches the same server when you copy it.
+
 The address must be `https://`, or `http://` for `127.0.0.1` or `localhost` only (use `127.0.0.1` for a local server), with or without `/mcp` at the end. The default is `https://sekura.ai`. Each server's key is kept under that server's address in `credentials.json`, and a key saved for one server is never sent to another. After a sign-in on another server, a run without the override stays on that server (see Your keys); run `sekura init --endpoint https://sekura.ai` to point your tools back at `https://sekura.ai`.
 
 ## What it writes
@@ -146,7 +148,8 @@ The address must be `https://`, or `http://` for `127.0.0.1` or `localhost` only
 | Antigravity | `~/.gemini/config/mcp_config.json` → `serverUrl` | `.agents/mcp_config.json` |
 | OpenCode | `~/.config/opencode/opencode.json` → `mcp.sekura` | `opencode.json` |
 | JetBrains Junie | — | `.junie/mcp/mcp.json` |
-| Factory Droid, Tabnine, Devin | the tool's own `mcp add` command | — |
+| Factory Droid, Tabnine | the tool's own `mcp add` command | — |
+| Devin | `devin mcp add -s user …`; read back from `~/.config/devin/mcp_config.json` (or `config.json`), since `devin mcp list` also shows what Devin imports from Claude Code | — |
 | Goose | `~/.config/goose/config.yaml` → `extensions.sekura` (`streamable_http`) | — |
 
 The skill goes to `~/.agents/skills/sekura/SKILL.md` and, when Claude Code is present, `~/.claude/skills/sekura/SKILL.md`; in project scope to the same paths under the project, plus a section between `<!-- sekura:start -->` and `<!-- sekura:end -->` in `AGENTS.md` (and `CLAUDE.md` if one exists). Reruns replace only what sits between the markers.
