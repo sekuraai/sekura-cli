@@ -242,7 +242,11 @@ export const repositoriesOf = (list: Repositories): Repository[] => (list.instal
 export const installLink = (s: Session, list?: Repositories | null): string =>
   s.account?.links?.installGithubApp ?? list?.installUrl ?? s.account?.links?.start ?? link('/app/start')
 
-export type AppStep = { installed: boolean; found: boolean; repositories: Repository[]; link: string }
+export type AppStep = { installed: boolean; found: boolean; repositories: Repository[]; link: string; accounts?: string[] }
+
+/** The GitHub accounts the App is installed on, as GitHub names them. */
+const accountsOf = (list: { installations?: { account?: string }[] }): string[] =>
+  [...new Set((list.installations ?? []).map((i) => i.account).filter((a): a is string => !!a))]
 
 export async function ensureApp(s: Session, flags: StepFlags & { want?: string | null; add?: boolean } = {}): Promise<AppStep> {
   const interactive = isInteractive(flags)
@@ -253,14 +257,14 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   let repos = repositoriesOf(list)
   const covered = () => (want ? repos.some((r) => same(r.fullName, want)) : repos.length > 0)
   const url = installLink(s, list)
-  if (covered() && !flags.add) return { installed: true, found: true, repositories: repos, link: url }
+  if (covered() && !flags.add) return { installed: true, found: true, repositories: repos, link: url, accounts: accountsOf(list) }
   const onGithub = /^https:\/\/github\.com\//.test(url)
   say(repos.length
     ? want && !covered() ? `${dot} ${want} is not one Sekura can scan yet: the Sekura GitHub App needs access to it.` : `${dot} To give Sekura more repositories, change the Sekura GitHub App's access.`
     : `${dot} The Sekura GitHub App is not installed on any of your GitHub accounts yet, so there is nothing to scan.`)
   if (!interactive) {
     say(`  Install it and choose repositories at ${url}`)
-    if (flags.soft || covered()) return { installed: repos.length > 0, found: covered(), repositories: repos, link: url }
+    if (flags.soft || covered()) return { installed: repos.length > 0, found: covered(), repositories: repos, link: url, accounts: accountsOf(list) }
     throw new Exit(EXIT.accountNotReady, `Sekura cannot scan ${want ?? 'any repository'} yet. Install the Sekura GitHub App at the link above, then run the command again.`, { installUrl: url })
   }
   if (!flags.add) {
@@ -271,7 +275,7 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
         { name: repos.length ? 'No, pick from the repositories Sekura can already scan' : 'Not now', value: false },
       ],
     })
-    if (!go) return { installed: repos.length > 0, found: false, repositories: repos, link: url }
+    if (!go) return { installed: repos.length > 0, found: false, repositories: repos, link: url, accounts: accountsOf(list) }
   }
   const opened = openLink(url, { browser: flags.browser })
   say(opened.opened ? `  Opened ${url}` : `  Open ${url}`)
@@ -286,7 +290,7 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   say(found
     ? `${tick} ${want ? `Sekura can scan ${want}` : before.size ? 'Sekura can scan more repositories now' : 'The Sekura GitHub App is installed'}`
     : `${dot} Not there yet; you can finish the install later with npx sekura@latest repos --add`)
-  return { installed: repos.length > 0, found, repositories: repos, link: url }
+  return { installed: repos.length > 0, found, repositories: repos, link: url, accounts: accountsOf(list) }
 }
 
 export async function ensureRepository(s: Session, flags: StepFlags & { repo?: string | null; save?: boolean } = {}): Promise<string | null> {
@@ -325,7 +329,13 @@ export async function ensureRepository(s: Session, flags: StepFlags & { repo?: s
   // about which repository is scanned happens without the person choosing it,
   // and the list always offers giving Sekura another one.
   let repos = app.repositories
+  let accounts = app.accounts ?? []
   for (;;) {
+    // Say where the list comes from: an installation the person made long
+    // ago, or one on another account they collaborate on, otherwise looks
+    // like Sekura found repositories by itself (29 November 2026: the App was
+    // still on sekura-ai, and findsekura saw sekura-ai/nagiclaw).
+    if (accounts.length) say(`${dot} The Sekura GitHub App is installed on ${accounts.join(', ')}; these are the repositories it can reach.`)
     const hereNow = find(here) ? repos.find((r) => same(r.fullName, here!)) : undefined
     const savedNow = repos.find((r) => same(r.fullName, defaultRepository() ?? ''))
     const first = hereNow ?? savedNow
@@ -344,7 +354,9 @@ export async function ensureRepository(s: Session, flags: StepFlags & { repo?: s
       ],
     })
     if (picked !== ADD_REPOSITORY) return picked ? keep(picked) : null
-    repos = (await ensureApp(s, { ...flags, add: true })).repositories
+    const again = await ensureApp(s, { ...flags, add: true })
+    repos = again.repositories
+    accounts = again.accounts ?? accounts
   }
 }
 
