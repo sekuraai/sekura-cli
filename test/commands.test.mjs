@@ -172,3 +172,18 @@ test('wrapWords keeps every line inside the width and loses no word', async () =
   for (const l of lines) assert.ok(l.length <= 40, l)
   assert.equal(lines.join(' '), q)
 })
+
+// The server's quote is written for an agent. In a terminal it read "the
+// person must read and agree ... Show it to them as it stands" (29 November
+// 2026). These are the server's own sentences (sekura-www src/connector).
+test('personText speaks to the reader, not about them', async () => {
+  const { personText } = await import('../dist/commands/shared.js')
+  const lead = 'Before Sekura scans o/r, the person must read and agree to the authorization below. Show it to them as it stands, with the price and how it is paid, and ask whether they agree. Nothing has been started or charged.'
+  assert.equal(personText(lead), 'Before Sekura scans o/r: read the authorization below, and agree only if it is right. Nothing has been started or charged.')
+  const plan = 'Before Sekura puts o/r on Weekly, the person must read and agree to the authorization below. Show it to them as it stands, with the price, how it is paid and the schedule, and ask whether they agree. Nothing has been started or charged.'
+  assert.doesNotMatch(personText(plan), /the person|Show it to them/)
+  const now = 'Before Sekura starts an on-demand scan of o/r, show the person what it does below and ask whether they agree. Nothing has been started or charged.'
+  assert.equal(personText(now), 'Sekura would start an on-demand scan of o/r. Here is what it does. Nothing has been started or charged.')
+  const free = "This account's free first scan is still available: the person starts it themselves by running `npx sekura@latest` in a terminal, or at https://dev.sekura.ai/app/start. It is not started through a connected tool, and confirming here buys a one-time scan at $10 instead."
+  assert.equal(personText(free), 'Your first scan is still free, at https://dev.sekura.ai/app/start. Agreeing here buys a one-time scan at $10 instead.')
+})

@@ -59,11 +59,25 @@ const AGENT_LINE = /^If the person agrees, call |payment: \{ sharedPaymentToken|
 const CONFIRM_WITH = /; confirm with payment: \{ savedCard: (?:true|\{ card: "[^"]*" \}) \}/g
 const CHECKOUT_HOW = /: leave payment out; the answer is 402 with a Stripe Checkout link to open in the person's browser/
 
+// The server writes a quote for an agent that shows it to a person ("the
+// person must read ... Show it to them as it stands"). Printed as it is in a
+// terminal, it talks about the reader in the third person and tells them to
+// show themselves the price (29 November 2026). These turn the agent's
+// sentences into the reader's; anything they do not match is printed as sent.
+const PERSON_REWRITES: [RegExp, string | ((...m: string[]) => string)][] = [
+  [/, the person must read and agree to the authorization below\. Show it to them as it stands, with [^.]*?, and ask whether they agree\./g, ': read the authorization below, and agree only if it is right.'],
+  [/Before Sekura (brings forward|starts) (.+?), show the person what it does below and ask whether they agree\./g, (_m, verb, what) => `Sekura ${verb === 'starts' ? 'would start' : 'would bring forward'} ${what}. Here is what it does.`],
+  [/This account's free[ ]first[ ]scan is still available(?:, on sekura\.ai only)?: the person starts it themselves (?:by running `[^`]+` in a terminal, or )?at (\S+?)\. It is not started through a connected tool, and confirming here buys a one-time scan at (\$[\d.,]+) instead\./g,
+    (_m, url, price) => `Your first scan is still free, at ${url}. Agreeing here buys a one-time scan at ${price} instead.`],
+]
+
 export function personText(text: string): string {
   const out: string[] = []
   for (const raw of text.split('\n')) {
     if (AGENT_LINE.test(raw.replace(/^- /, ''))) continue
-    out.push(raw.replace(CONFIRM_WITH, '').replace(CHECKOUT_HOW, ': a Stripe Checkout page in your browser'))
+    let line = raw.replace(CONFIRM_WITH, '').replace(CHECKOUT_HOW, ': a Stripe Checkout page in your browser')
+    for (const [re, to] of PERSON_REWRITES) line = line.replace(re, to as string)
+    out.push(line)
   }
   while (out.length && !out[out.length - 1].trim()) out.pop()
   return out.join('\n')

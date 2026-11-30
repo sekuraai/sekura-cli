@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path'
 import { DOCS, ENDPOINT, PENDING_KEY, TOOLS, carriesKey, home, link, serverNote, toolById, type Tool } from '../catalogue.js'
 import { applyStep, buildPlan, describeStep, detectTools, type Scope } from '../plan.js'
 import { verifyEndpoint } from '../verify.js'
+import { openLink } from '../open.js'
 import { credentialsPath, readKey, readToolKey, savedCredentials } from '../auth.js'
 import { tools as sekura } from '../api.js'
 import { EXIT, Exit, exitCodeFor, messageFor } from '../exit.js'
@@ -81,8 +82,36 @@ async function noScanYet(key: string): Promise<boolean> {
   try { return ((await sekura.listScans(key, { limit: 1 })).data.scans ?? []).length === 0 } catch { return false }
 }
 
-async function firstScan(repo: string, opts: InitOptions, cwd: string): Promise<number | undefined> {
+/**
+ * Whether this key can start the account's first scan, which the server says
+ * is free (freeScanAvailable). Only a key from
+ * the GitHub-code sign-in carries the cli scope; a key from the older browser
+ * sign-in is an ordinary connector key, and the server quotes it a paid $10
+ * scan with the account's first scan still unused (29 November 2026: dev's GitHub-code
+ * sign-in answered 404, the CLI fell back, and a person told "your first scan
+ * is free" was shown $10). So when that scan is still unused but this key cannot
+ * take it, the first-scan step sends the person to the website's first scan
+ * and never shows a price. The words come from the server's own answer, so the
+ * CLI still never calls a scan free on its own (guide.test.mjs).
+ */
+async function freeScanElsewhere(key: string): Promise<boolean> {
+  try {
+    const a = (await sekura.getAccount(key)).data
+    return a.freeScanAvailable === true && a.freeScanDoor !== 'cli'
+  } catch { return false }
+}
+
+async function firstScan(repo: string, opts: InitOptions, cwd: string, key: string): Promise<number | undefined> {
   say()
+  if (await freeScanElsewhere(key)) {
+    const url = link('/app/start')
+    say(`  Your first scan is free. Start it on the website: ${url}`)
+    if (await ask('Open it in your browser?', { default: true, short: 'Open it in your browser?' })) {
+      const o = openLink(url, { browser: opts.browser })
+      if (!o.opened) say(`  Open ${url} in your browser.`)
+    }
+    return undefined
+  }
   const go = await ask(`See the quote for a first scan of ${repo}? Nothing starts and nothing is charged unless you then agree.`, { default: true, short: 'See the quote?' })
   if (!go) { say(`  No scan started. When you are ready: npx sekura@latest scan ${repo}`); return undefined }
   try {
@@ -288,7 +317,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     const unverified = session.account?.emailVerified === false
     if (unverified) say(`${dot} Your email address is not verified yet, and a scan cannot start before that: ${session.account?.links?.dashboard ?? link('/app')}`)
     const accountReady = (terms === 'current' || terms === 'accepted') && !unverified
-    if (repo && accountReady && opts.scan !== false && interactive && await noScanYet(session.key)) exit = await firstScan(repo, opts, cwd)
+    if (repo && accountReady && opts.scan !== false && interactive && await noScanYet(session.key)) exit = await firstScan(repo, opts, cwd, session.key)
   }
 
   // 9. What is left, per tool.
