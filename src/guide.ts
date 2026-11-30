@@ -218,7 +218,10 @@ export async function runToolLogins(steps: Step[], interactive: boolean, ask = t
     const cmd = toolLogin(s)
     if (!cmd || s.kind !== 'tool') continue
     if (signedInByTool(s.target)) { done.add(s.tool.name); say(`${tick} ${s.tool.name} is already signed in to Sekura, so no new key was made`); continue }
-    if (ask && !(await confirm({ message: `Sign ${s.tool.name} in to Sekura now? (runs ${cmd}; approve in the browser)`, default: true }))) continue
+    // One line per question, the detail above it (see init.ts: a wrapped
+    // question leaves the cursor mid-word).
+    if (ask) say(`  ${s.tool.name} signs in with ${cmd}; you approve in the browser.`)
+    if (ask && !(await confirm({ message: `Sign ${s.tool.name} in now?`, default: true }))) continue
     if (!ask) say(`  ${s.tool.name}: running ${cmd}; approve in the browser`)
     const r = spawnSync((s.target as { bin: string }).bin, s.tool.login!, { stdio: 'inherit' })
     if (r.status === 0) { done.add(s.tool.name); say(`${tick} ${s.tool.name} signed in`) }

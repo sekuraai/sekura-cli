@@ -114,16 +114,23 @@ export async function runInit(opts: InitOptions): Promise<{ written: number; byH
             ],
           })
         }
-        if (open.skill) skill = await confirm({ message: 'Also install the sekura skill, which teaches the agent the quote-then-confirm rule?', default: true })
+        // Every yes/no question stays on one line, its explanation printed
+        // above it. A question that wraps leaves the cursor in the middle of a
+        // word: the prompt library word-wraps the text but places the cursor
+        // as if it were cut at the terminal's edge (29 November 2026, the
+        // cursor sat on the "r" of "rule"). A wider terminal is not the fix;
+        // the user's window decides that.
+        if (open.skill) {
+          say('  The sekura skill teaches the agent to quote every scan first.')
+          skill = await confirm({ message: 'Install the skill?', default: true })
+        }
         // Project files never carry the key (they are committed), so there
         // is no sign-in to ask about in project scope.
         if (open.login && scope === 'user') {
-          login = await confirm({
-            message: hasKey
-              ? 'Give your tools your saved Sekura key, so they do not ask you to sign in?'
-              : 'Sign in to Sekura once you have reviewed the plan, so your tools do not have to?',
-            default: true,
-          })
+          say(hasKey
+            ? '  Your tools can use your saved Sekura key, so they do not ask you to sign in.'
+            : '  Sign in once, after you review the plan, and your tools will not have to.')
+          login = await confirm({ message: hasKey ? 'Use the saved key?' : 'Sign in to Sekura?', default: true })
         }
       }
     }

@@ -62,8 +62,8 @@ test('neither the skill nor the README mentions a free scan, except to rule it o
 // "Sekura Once" and charged "$199" in their examples, and nothing failed. The
 // tier ids ('always', 'pro', 'once') and the tool names (quoteAlways) are the
 // server's contract and stay, so this matches names and prices, not ids, and
-// is case-sensitive: "Sign in to Sekura once you have reviewed the plan" in
-// init is not the retired plan. A `daily` in backticks is the schedule kind
+// is case-sensitive: "Sign in once, after you review the plan" in init is
+// not the retired plan. A `daily` in backticks is the schedule kind
 // the skill passes for More frequently, not a word shown to the user.
 const RETIRED = /Sekura Always|Sekura Once|Scan Once|ScanPlus|ScanPro|LiveScan|MasterScan|Always plan|\$9\.99|\$20(?![0-9])|\$199|\$200|\$300|\$1,500|[Ff]ree trial|\b[Dd]aily\b(?!`)/
 
