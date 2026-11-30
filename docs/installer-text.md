@@ -177,7 +177,8 @@ Before Sekura scans {findsekura/DVWA}: read the authorization below, and agree o
 Nothing has been started or charged.
 
 Repository   {findsekura/DVWA}
-Price        Free, your first scan (no card needed)
+Price        $10 (one-time scan)
+Free with the code FREESCAN10: this is your first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.
 Payment      {Visa •••• •••• •••• 4242 (default) or a Stripe Checkout page}   (paid scans only)
 
 Authorization to test

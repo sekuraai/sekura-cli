@@ -50,7 +50,7 @@ export const cardsFingerprint = (b: Billing): string =>
 // still held by some accounts, so it reads as "Your monthly plan" rather than by
 // its old name. A row's `plan` is 'always' for every monthly tier, so the
 // tier is read first: by `plan` alone a More frequently plan reads as Weekly.
-const TIER_NAMES: Readonly<Record<string, string>> = { once: 'One-time scan', free: 'One-time scan', always: 'Weekly', pro: 'More frequently', plus: 'Your monthly plan' }
+const TIER_NAMES: Readonly<Record<string, string>> = { once: 'One-time scan', free: 'First scan (free)', always: 'Weekly', pro: 'More frequently', plus: 'Your monthly plan' }
 
 /** A monthly plan's name, or undefined for a one-time scan. */
 export function monthlyName(p: Plan | undefined): string | undefined {
