@@ -1,4 +1,4 @@
-import { confirm, select } from '@inquirer/prompts'
+import { select } from '@inquirer/prompts'
 import { readKey, readToolKey, redact } from './auth.js'
 import { getAccount, getBilling, getPlans, isMissingRoute, isToolError, listRepositories, SignedOut, type Account, type Billing, type Plan, type Repositories, type Repository } from './api.js'
 import { ENDPOINT, HOST, carriesKey, link } from './catalogue.js'
@@ -10,7 +10,7 @@ import { currentGithubRepo } from './repo.js'
 import { obtainSession, type Session, type SignInFlags } from './session.js'
 import { defaultRepository, setDefaultRepository } from './state.js'
 import { termsFlow, type TermsAccept } from './terms.js'
-import { cross, dot, say, tick, waitFor, type Wait } from './ui.js'
+import { ask, cross, dot, say, tick, waitFor, type Wait } from './ui.js'
 
 export type StepFlags = {
   interactive?: boolean
@@ -209,7 +209,7 @@ export async function ensureTerms(s: Session, flags: StepFlags & { accept?: Term
   }
   const page = a?.links?.dashboard ?? link('/app')
   say(`${dot} Before a scan can start, accept the Terms on ${HOST}: ${page}`)
-  if (interactive && await confirm({ message: `Open ${HOST} to do that now?`, default: true })) {
+  if (interactive && await ask(`Open ${HOST} to do that now?`, { default: true, short: 'Open it now?' })) {
     const o = openLink(page, { browser: flags.browser })
     if (!o.opened) say(`  Open ${page}`)
     const r = await waitFor(`Waiting for the Terms on ${HOST}… press Enter to skip`, async () => {

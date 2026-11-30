@@ -1,4 +1,4 @@
-import { confirm, select } from '@inquirer/prompts'
+import { select } from '@inquirer/prompts'
 import { randomBytes } from 'node:crypto'
 import { readKey } from './auth.js'
 import { call, getPlans, paymentRequiredOf, tools, type Json, type PaymentChoice, type PaymentOption, type Plan, type Quote, type Reply, type ScanDetail, type Started } from './api.js'
@@ -6,7 +6,7 @@ import { EXIT, Exit, SIGN_IN_HINT } from './exit.js'
 import { openLink, type Opened } from './open.js'
 import { openableLink, paymentState, type PaymentState } from './payment.js'
 import { dropQuote, findQuote, saveQuote, type CachedQuote } from './state.js'
-import { dot, interactive, printJson, say, tick, waitFor } from './ui.js'
+import { ask, dot, interactive, printJson, say, tick, waitFor } from './ui.js'
 
 export function requireKey(): string {
   const key = readKey()
@@ -151,7 +151,7 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
   if (!interactive()) throw new Exit(EXIT.agreementRequired, `There is no terminal to agree in, so nothing was started. Run ${again}, show the quote to the person, then --confirm <quoteId>.`)
 
   const payment = await askPayment(q, flags.card)
-  const agreed = await confirm({ message: req.question ?? 'Do you agree?', default: false })
+  const agreed = await ask(req.question ?? 'Do you agree?', { default: false, short: 'Do you agree?' })
   if (!agreed) throw new Exit(EXIT.declined, 'Nothing was started or charged.')
   return { kind: 'agreed', how: 'asked', confirmOperation: q.confirmOperation, confirmArguments: withPayment(q.confirmArguments, payment), amountCents: amount, quoteId: null, quote: q }
 }

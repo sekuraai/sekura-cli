@@ -7,7 +7,7 @@
 // is agreed (unless --yes).
 
 import { Command } from 'commander'
-import { checkbox, confirm, select } from '@inquirer/prompts'
+import { checkbox, select } from '@inquirer/prompts'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
@@ -21,7 +21,7 @@ import { howToScan, nextSteps } from '../guide.js'
 import { currentSession, signInFresh, toolKeyFor, toolKeyName, type Session } from '../session.js'
 import { ensureRepository, ensureTerms, type TermsStep } from '../steps.js'
 import { runScan } from './scan.js'
-import { banner, cross, dot, say, tick, type Wait } from '../ui.js'
+import { ask, banner, cross, dot, say, tick, type Wait } from '../ui.js'
 
 export type InitOptions = {
   yes?: boolean
@@ -83,7 +83,7 @@ async function noScanYet(key: string): Promise<boolean> {
 
 async function firstScan(repo: string, opts: InitOptions, cwd: string): Promise<number | undefined> {
   say()
-  const go = await confirm({ message: `See the quote for a first scan of ${repo}? Nothing starts and nothing is charged unless you then agree.`, default: true })
+  const go = await ask(`See the quote for a first scan of ${repo}? Nothing starts and nothing is charged unless you then agree.`, { default: true, short: 'See the quote?' })
   if (!go) { say(`  No scan started. When you are ready: npx sekura@latest scan ${repo}`); return undefined }
   try {
     await runScan(repo, { browser: opts.browser, cwd })
@@ -175,19 +175,17 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
             ],
           })
         }
-        if (open.skill) skill = await confirm({ message: 'Also install the sekura skill, which teaches the agent the quote-then-confirm rule?', default: true })
+        if (open.skill) skill = await ask('Also install the sekura skill, which teaches the agent the quote-then-confirm rule?', { default: true, short: 'Install the skill?' })
         if (open.login) {
-          login = await confirm({
-            message: hasKey
-              ? 'Use your saved Sekura sign-in, so your tools do not ask and your account is set up here?'
-              : 'Sign in to Sekura once you have reviewed the plan, so your tools do not have to and your account is set up here?',
-            default: true,
-          })
+          login = await ask(hasKey
+            ? 'Use your saved Sekura sign-in, so your tools do not ask and your account is set up here?'
+            : 'Sign in to Sekura once you have reviewed the plan, so your tools do not have to and your account is set up here?',
+          { default: true, short: hasKey ? 'Use the saved sign-in?' : 'Sign in to Sekura?' })
         }
       }
     }
   } else if (interactive && opts.login === undefined) {
-    const go = await confirm({ message: 'Set up your Sekura account here: sign in, the Terms, the Sekura GitHub App and a first scan?', default: true })
+    const go = await ask('Set up your Sekura account here: sign in, the Terms, the Sekura GitHub App and a first scan?', { default: true, short: 'Set up your account?' })
     if (!go) { say('  Nothing was changed.'); return { written: 0, byHand: 0, failed: 0 } }
   }
 
@@ -220,7 +218,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     say()
     return { written: 0, byHand: 0, failed: 0 }
   }
-  if (interactive && shown.steps.length && !(await confirm({ message: 'Apply?', default: true }))) {
+  if (interactive && shown.steps.length && !(await ask('Apply?', { default: true, short: 'Apply?' }))) {
     say('  Nothing was changed.')
     return { written: 0, byHand: 0, failed: 0 }
   }

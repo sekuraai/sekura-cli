@@ -97,3 +97,32 @@ export async function waitFor(message: string, check: () => Promise<boolean>, op
     if (enter) { process.stdin.off('data', onData); process.stdin.pause() }
   }
 }
+
+/**
+ * A yes/no question that never wraps. The prompt library word-wraps a long
+ * question but places the cursor as if the line were cut at the terminal's
+ * edge, so any question wider than the window leaves the cursor in the middle
+ * of a word ("rule", 29 November 2026; "here?", the same evening, in 0.5.0).
+ * A question that fits is asked as it is; a longer one is printed above,
+ * wrapped by us, and the prompt itself is the short form.
+ */
+export async function ask(message: string, opts: { default: boolean; short: string }): Promise<boolean> {
+  const { confirm } = await import('@inquirer/prompts')
+  const cols = Math.max(40, process.stderr.columns || process.stdout.columns || 80)
+  // "? " before it and " (Y/n) " after it.
+  if (message.length + 10 <= cols) return confirm({ message, default: opts.default })
+  for (const line of wrapWords(message, cols - 4)) say(`  ${line}`)
+  return confirm({ message: opts.short, default: opts.default })
+}
+
+/** Plain word wrap at `width` characters; a single longer word keeps its own line. */
+export function wrapWords(text: string, width: number): string[] {
+  const out: string[] = []
+  let line = ''
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + word.length > width) { out.push(line); line = word }
+    else line = line ? `${line} ${word}` : word
+  }
+  if (line) out.push(line)
+  return out
+}

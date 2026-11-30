@@ -160,3 +160,15 @@ test('uninstall names each skill file by its full path before anything is remove
 })
 
 test.after(() => { for (const d of [HOME, PROJECT, BIN]) rmSync(d, { recursive: true, force: true }) })
+
+// A yes/no question wider than the terminal left the cursor mid-word (29
+// November 2026, twice). ask() prints a long question above, wrapped here, and
+// asks the short form; this pins the wrap so no line runs past the width.
+test('wrapWords keeps every line inside the width and loses no word', async () => {
+  const { wrapWords } = await import('../dist/ui.js')
+  const q = 'Sign in to Sekura once you have reviewed the plan, so your tools do not have to and your account is set up here?'
+  const lines = wrapWords(q, 40)
+  assert.ok(lines.length > 1)
+  for (const l of lines) assert.ok(l.length <= 40, l)
+  assert.equal(lines.join(' '), q)
+})

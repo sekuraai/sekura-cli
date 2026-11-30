@@ -1,7 +1,7 @@
-import { confirm, select } from '@inquirer/prompts'
+import { select } from '@inquirer/prompts'
 import { cliApi, isToolError, type Json } from './api.js'
 import { EXIT, Exit } from './exit.js'
-import { dot, say, tick } from './ui.js'
+import { ask, dot, say, tick } from './ui.js'
 
 export type TermsDocument = { id?: string; title?: string; version?: string; effectiveDate?: string; url?: string; text?: string }
 
@@ -83,7 +83,7 @@ export async function termsFlow(key: string, opts: TermsFlowOptions): Promise<Te
     })
     if (!answer) return 'declined'
     let marketing = opts.marketing === true
-    if (opts.marketing === undefined && terms.marketingText) marketing = await confirm({ message: terms.marketingText, default: false })
+    if (opts.marketing === undefined && terms.marketingText) marketing = await ask(terms.marketingText, { default: false, short: 'Send me product news?' })
     try {
       await acceptTerms(key, { version: terms.version, textHash: terms.textHash }, marketing)
       say(`${tick} Terms accepted (version ${terms.version})`)

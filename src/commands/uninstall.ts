@@ -7,12 +7,12 @@
 // the person is pointed at Settings → Agents and API keys for those.
 
 import { Command } from 'commander'
-import { confirm } from '@inquirer/prompts'
+
 import { buildPlan, detectTools, removalLabel, removeStep, type Scope } from '../plan.js'
 import { credentialsPath, forgetAllKeys, hostOf, keyName, revokeKey, savedKeys } from '../auth.js'
 import { revokeSessionKey, toolKeyName } from '../session.js'
 import { KEYS_PAGE, serverNote } from '../catalogue.js'
-import { cross, dot, say, tick } from '../ui.js'
+import { ask, cross, dot, say, tick } from '../ui.js'
 
 /** The Settings page on the server a key belongs to. */
 const keysPageOf = (endpoint: string): string => `${new URL(endpoint).origin}/app/settings → Agents and API keys`
@@ -33,7 +33,7 @@ export async function runUninstall(opts: { yes?: boolean; keepSkill?: boolean; k
   say('  and change nothing else.')
   say()
   if (!opts.yes && !interactive) { say('  There is no terminal to ask in, so nothing was changed. Run sekura uninstall --yes to remove.'); say(); return 0 }
-  if (interactive && !(await confirm({ message: 'Remove?', default: false }))) { say('  Nothing was changed.'); return 0 }
+  if (interactive && !(await ask('Remove?', { default: false, short: 'Remove?' }))) { say('  Nothing was changed.'); return 0 }
   let failed = 0
   for (const s of plan.steps) {
     const r = removeStep(s)

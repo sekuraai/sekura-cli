@@ -1,4 +1,4 @@
-import { confirm } from '@inquirer/prompts'
+
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Command } from 'commander'
@@ -8,7 +8,7 @@ import { exitCodeOfStart, scanFinished, watchScan, type ConfirmFlags, type Start
 import { scanLink } from '../payment.js'
 import { currentGithubRepo } from '../repo.js'
 import { defaultRepository } from '../state.js'
-import { cross, dot, interactive, say, tick } from '../ui.js'
+import { ask, cross, dot, interactive, say, tick } from '../ui.js'
 
 export const DOCTOR_HINT = 'Run npx sekura@latest doctor to see what is left to set up.'
 
@@ -105,7 +105,7 @@ export function sayAbandoned(result: Abandoned): void {
 
 export async function offerAbandon(key: string, planId: string | null): Promise<Abandoned | null> {
   if (!planId || !interactive()) return null
-  const yes = await confirm({ message: 'Cancel this payment? Nothing is charged, and the Checkout link stops working.', default: false })
+  const yes = await ask('Cancel this payment? Nothing is charged, and the Checkout link stops working.', { default: false, short: 'Cancel this payment?' })
   if (!yes) return null
   const result = await abandonPayment(key, planId)
   sayAbandoned(result)
