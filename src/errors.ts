@@ -9,7 +9,13 @@ export async function reach(url: string, init: RequestInit): Promise<Response> {
 }
 
 export function refusal(data: Record<string, unknown>, status: number): string {
-  if (status >= 500) return serverTrouble(status)
+  // A 5xx that names its reason says it: "GitHub is not answering sign-ins just
+  // now" tells the person to wait a minute, where "had a problem answering
+  // (HTTP 503)" read as Sekura being down (Varsha's v5 test, 30 November 2026).
+  if (status >= 500) {
+    const why = typeof data.error_description === 'string' ? data.error_description.trim() : ''
+    return why ? `${HOST}: ${why.replace(/\.$/, '')} (HTTP ${status}). If it keeps happening, write to ${SUPPORT}.` : serverTrouble(status)
+  }
   const why = typeof data.error_description === 'string' ? data.error_description : typeof data.error === 'string' ? data.error : `HTTP ${status}`
   return `${HOST} refused the sign-in: ${why}. Run the command again; if it keeps happening, write to ${SUPPORT}.`
 }

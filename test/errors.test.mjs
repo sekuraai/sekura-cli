@@ -17,6 +17,8 @@ test('a network failure reads as a plain sentence, not a stack', async () => {
 
 test('a 5xx is a server problem with the support address; a 4xx names the reason', () => {
   assert.match(refusal({}, 502), /had a problem answering \(HTTP 502\).*support@sekura\.ai/)
+  // A 5xx that names its reason says it (Varsha's v5 test, 30 November 2026).
+  assert.match(refusal({ error: 'temporarily_unavailable', error_description: 'GitHub is not answering sign-ins just now; try again in a minute' }, 503), /GitHub is not answering sign-ins just now; try again in a minute \(HTTP 503\)/)
   assert.equal(refusal({}, 503), serverTrouble(503))
   assert.match(refusal({ error_description: 'client unknown' }, 400), /refused the sign-in: client unknown\. Run the command again/)
   assert.match(refusal({ error: 'invalid_grant' }, 400), /refused the sign-in: invalid_grant\./)
