@@ -8,9 +8,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const skip = process.platform === 'win32' ? 'the stand-in tools are shell scripts' : false
 const HOME = mkdtempSync(join(tmpdir(), 'sekura-cmd-home-'))
@@ -240,4 +240,122 @@ test('plan change quotes a move between the monthly plans, and the skill names i
   const skill = readFileSync(new URL('../skills/sekura/SKILL.md', import.meta.url), 'utf8')
   assert.match(skill, /`change <owner\/repo>`: move the repository to the other monthly plan/)
   assert.match(skill, /\/sekura change <owner\/repo>/)
+})
+
+// Devin lists the servers it imports from Claude Code's ~/.claude.json, so
+// after a Claude Code-only setup it read as connected though nothing was
+// written to it (Varsha's test, 30 November 2026, R1). Its own files decide.
+test('Devin is connected only when its own configuration has the entry, not when its list shows an import', { skip }, async () => {
+  const { stepPresent } = await import('../dist/plan.js')
+  const { devinFile } = await import('../dist/catalogue.js')
+  writeFileSync(join(BIN, 'devin'), `#!/bin/sh\ncase "$1 $2" in\n  "mcp list") echo "sekura  ${ENDPOINT}  (claude: ~/.claude.json)"; exit 0 ;;\nesac\nexit 0\n`, { mode: 0o755 })
+  try {
+    const step = () => buildPlan({ tools: ['tools-devin'], scope: 'user', skill: false, cwd: PROJECT }).steps[0]
+    assert.deepEqual(step().target.add.slice(0, 4), ['mcp', 'add', '-s', 'user'], 'added for every project, not the folder it was run in')
+    assert.equal(stepPresent(step()), false, 'an entry imported from Claude Code is not one the CLI wrote')
+    const own = devinFile(HOME, 'mcp_config.json')
+    mkdirSync(dirname(own), { recursive: true })
+    writeFileSync(own, JSON.stringify({ mcpServers: { sekura: { serverUrl: ENDPOINT } } }))
+    assert.equal(stepPresent(step()), true)
+    writeFileSync(own, JSON.stringify({ mcpServers: { sekura: { serverUrl: 'https://elsewhere.example/mcp' } } }))
+    assert.equal(stepPresent(step()), false, 'an entry at another address is not this connection')
+    rmSync(own)
+  } finally { rmSync(join(BIN, 'devin'), { force: true }) }
+})
+
+// The terminal printed text written for an agent: "as the person chooses",
+// "show the person the change below", getScan, quoteAlways, cancelScan, "as
+// given through this connector" (Varsha's test, 30 November 2026: F10, R2,
+// R4, P1, C3, C4, C7, X1). These are the server's own sentences (sekura-www
+// src/connector); none may reach a person with an agent's words in it.
+const SERVER_SAYS = [
+  'Nothing is charged. This is the account\'s free first scan: no card is needed and nothing is charged. The free first scan of varsha311002/navidrome has started and is queued (scan id f89f). getScan with that id reports progress, and the report is emailed to v@example.test when it finishes. The authorization was recorded in this account\'s name, as given through this connector.\n\nhttps://dev.sekura.ai/app/scans/ss-f89f',
+  'Charged $10 to Visa ending 4242 for a one-time scan. The one-time scan of varsha311002/linkwarden has started and is queued (scan id 5151). getScan with that id reports progress, and the report is emailed to v@example.test when it finishes. The authorization was recorded in this account\'s name, as given through this connector.',
+  'Charged $10 to Visa ending 4242 for Weekly on varsha311002/pangolin, then $10 a month. The first scan has started (scan id 77); getScan with that id reports progress. After that it runs every Monday at 09:00; the next scheduled scan is Monday 7 December 2026 at 09:00. The report of each scan is emailed to v@example.test. The authorization was recorded in this account\'s name, as given through this connector.',
+  'Before Sekura moves Varsha311002/maxun to More frequently, show the person the change below and ask whether they agree. Nothing has been changed or charged.\n\nRepository: Varsha311002/maxun\nPlan now: Weekly, $10 a month.\nNew plan: More frequently, $25 a month.\nSchedule: every second day at 10:00 (America/New_York time).\nCharged today: about $14.99, the difference for the rest of the month to 30 December 2026, to the card on this account\'s subscription; then $25 a month.\n\nIf the person agrees, call changePlan with planId "p", tier "pro". That call changes the plan and charges about $14.99.',
+  'Before Sekura changes when Varsha311002/pangolin is scanned, show the person the change below and ask whether they agree. Nothing has been changed or charged.\n\nRepository: Varsha311002/pangolin\nSchedule now: every Monday at 09:00.\nNew schedule: every Friday at 11:00.\nNothing is charged and nothing else changes; the answer to updateSchedule states when the next scan runs.',
+  'Cancelling ends the monthly plan for Varsha311002/maxun. Show the person what that means and ask whether they agree. Nothing has been cancelled.\n\nPlan: Weekly for Varsha311002/maxun, scanned every Wednesday at 10:00, $10 a month.\nWhat stops: scheduled scans continue until 30 December 2026, the end of the period already paid for, and stop after that; there is no charge after it.\nA scan of it is running now (scan id 9a); cancelling the plan does not stop that scan. cancelScan stops it while its five-minute window is open.',
+  'Cancelling stops the scan of o/r (scan id 9a). Show the person what that means and ask whether they agree. Nothing has been cancelled.',
+  'Before Sekura scans Varsha311002/listmonk, the person must read and agree to the authorization below. Show it to them as it stands, with the price and how it is paid, and ask whether they agree. Nothing has been started or charged.\n\nRepository: Varsha311002/listmonk\nPrice: $10 (one-time scan).\nHow it can be paid, as the person chooses (a card is never shown beyond its last four digits):\n- Visa •••• •••• •••• 4242 (the default card): charged in place, no browser; confirm with payment: { savedCard: { card: "pm_1" } }\n- Pay with a Checkout link: leave payment out; the answer is 402 with a Stripe Checkout link to open in the person\'s browser\n- Change payment method: open https://dev.sekura.ai/app/payment-methods in the person\'s browser to add or change a card; nothing is started or charged, and the quote is asked for again afterwards',
+  'That schedule cannot be used: a weekday is required. Nothing was changed or charged; correct the schedule and call quoteAlways again.',
+  'The free first scan on this account has been used, so this scan is a paid one-time scan. Nothing was started or charged. Call quoteScan to show the person the price and how it would be paid, and confirm with startScan only once they agree.',
+  'The free first scan is started on sekura.ai by the person, at https://dev.sekura.ai/app/start, not through a connected tool. Through this connection a scan is a one-time scan: call quoteScan to show the person the price, and confirm with startScan only once they agree. Nothing was started or charged.',
+  'The card chosen is not saved on this account, so nothing was charged. Call quoteScan again to show the person the cards on file, and confirm with startScan only once they pick one.',
+  'Call quoteAlways with the same arguments, show the person its answer, and call startAlways with the arguments and quoteId it names only once they agree. Nothing was started, changed or charged.',
+  'Varsha311002/x is being scanned now (scan id 1); a second scan of the same repository cannot start until this one finishes. getScan with that id reports progress. Nothing was started or charged.',
+  'The report for o/r is at https://dev.sekura.ai/r/1. It opens in the person\'s browser while they are signed in to Sekura, and is kept until 1 December 2026; the emailed copy is theirs to keep after that.',
+  'Varsha311002/x is already on this account\'s dashboard with a one-time scan; confirming scans it once more, under a new authorization recorded in the person\'s name through this connector.',
+  'Checkout is open: the scan of o/r starts when payment completes. Nothing is charged until the person pays on that page, and if they close it unpaid the repository goes back to how it was. The authorization was recorded in this account\'s name, as given through this connector.',
+]
+
+test('nothing printed to a person carries an agent\'s words: "the person", "connector" or a tool name', async () => {
+  const { quoteLines, personText, AGENT_WORDS } = await import('../dist/commands/shared.js')
+  const { TOOL_NAMES } = await import('./tools.mjs')
+  const agent = new RegExp(`\\bthe person\\b|connector|\\b(?:${TOOL_NAMES.join('|')})\\b`, 'i')
+  for (const name of TOOL_NAMES) assert.match(name, AGENT_WORDS, `${name} is known as a tool name`)
+  for (const text of SERVER_SAYS) {
+    for (const line of [...quoteLines(text, 'Varsha311002/navidrome'), ...personText(text).split('\n')]) assert.doesNotMatch(line, agent, line)
+  }
+  // The CLI's own lines, as compiled: no say() or Exit names a tool or the
+  // person in the third person.
+  const dist = new URL('../dist/', import.meta.url)
+  for (const f of readdirSync(dist, { recursive: true }).filter((x) => String(x).endsWith('.js'))) {
+    const src = readFileSync(new URL(String(f), dist), 'utf8')
+    for (const m of src.matchAll(/\b(?:say|new Exit)\((?:[^()`'"]|`[^`]*`|'[^']*'|"[^"]*")*\)/g)) assert.doesNotMatch(m[0], agent, `${f}: ${m[0]}`)
+  }
+})
+
+test('the quote reads plainly: one payment line, no stray full stop, names as typed, nothing said twice', async () => {
+  const { quoteLines, personText } = await import('../dist/commands/shared.js')
+  const quote = quoteLines(SERVER_SAYS[7], 'Varsha311002/listmonk')
+  assert.ok(quote.includes('Price        $10 (one-time scan)'), quote.join('\n'))
+  assert.ok(quote.includes('Payment      Visa •••• •••• •••• 4242 (default) or a Stripe Checkout page'), quote.join('\n'))
+  assert.doesNotMatch(quote.join('\n'), /Change payment method|payment-methods/, 'the chooser offers no third option, so neither does the quote')
+  const change = quoteLines(SERVER_SAYS[3], 'Varsha311002/maxun')
+  assert.equal(change[0], 'Sekura would move Varsha311002/maxun to More frequently. Here is the change.')
+  assert.ok(change.includes('Plan now        Weekly, $10 a month'), change.join('\n'))
+  assert.ok(change.includes('New plan        More frequently, $25 a month'), change.join('\n'))
+  const started = personText(SERVER_SAYS[0], 'Varsha311002/navidrome')
+  assert.match(started, /^Your first scan is free: nothing is charged\. The free first scan of Varsha311002\/navidrome has started and is queued \(scan id f89f\)\. The report is emailed to v@example\.test when it finishes\. Your authorization is recorded on your account\./)
+  assert.equal(started.match(/nothing is charged/gi).length, 1)
+  assert.match(personText(SERVER_SAYS[5]), /To stop it inside its five-minute cancel window: npx sekura@latest scan cancel 9a$/m)
+  assert.equal(personText(SERVER_SAYS[8]), 'That schedule cannot be used: a weekday is required. Nothing was changed or charged; choose another schedule.')
+})
+
+// Weekly on demand was offered and then refused: "a weekday is required"
+// (Varsha's test, P4). A server without the fix is production, so the CLI
+// always sends a weekday with it.
+test('an on-demand Weekly schedule carries a weekday; a time zone is checked', async () => {
+  const { scheduleFromFlags, validZone } = await import('../dist/commands/plans.js')
+  const weekly = scheduleFromFlags('always', { onDemand: true, tz: 'Europe/London' })
+  assert.equal(weekly.onDemand, true)
+  assert.equal(weekly.kind, 'weekly')
+  assert.equal(typeof weekly.weekday, 'number')
+  assert.equal(scheduleFromFlags('pro', { onDemand: true, tz: 'UTC' }).weekday, undefined)
+  assert.equal(validZone('America/New_York'), true)
+  assert.equal(validZone('Mars/Olympus'), false)
+  assert.throws(() => scheduleFromFlags('always', { weekday: 'mon', tz: 'Mars/Olympus' }), /--tz takes a time zone/)
+})
+
+// Commands printed while talking to dev.sekura.ai ran against production
+// when copied (Varsha's test, R1, R3).
+test('every printed command names the server when it is not production', async () => {
+  const { withEndpoint, setCommandOrigin, wrapLine } = await import('../dist/ui.js')
+  setCommandOrigin('https://dev.sekura.ai')
+  try {
+    assert.equal(withEndpoint('  Or from this terminal: npx sekura@latest scan o/r'), '  Or from this terminal: npx sekura@latest --endpoint https://dev.sekura.ai scan o/r')
+    assert.equal(withEndpoint('npx sekura@latest --endpoint https://dev.sekura.ai login'), 'npx sekura@latest --endpoint https://dev.sekura.ai login', 'never twice')
+    assert.equal(withEndpoint('Run `npx sekura@latest`.'), 'Run `npx sekura@latest --endpoint https://dev.sekura.ai`.')
+  } finally { setCommandOrigin(null) }
+  assert.equal(withEndpoint('npx sekura@latest scan o/r'), 'npx sekura@latest scan o/r', 'production needs no flag')
+  // A URL is never broken, and keeps a line of its own at the indent.
+  const url = `https://checkout.stripe.com/c/pay/${'x'.repeat(120)}`
+  const lines = wrapLine(`  · Open it to pay: ${url} and come back here`, 60)
+  assert.ok(lines.includes(`    ${url}`), lines.join('\n'))
+})
+
+test('a name for two tools takes a plural verb', async () => {
+  const { plural } = await import('../dist/commands/login.js')
+  assert.equal(plural('Devin Desktop and the Devin CLI'), true)
+  assert.equal(plural('OpenAI Codex'), false)
 })

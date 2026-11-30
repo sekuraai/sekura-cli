@@ -36,17 +36,18 @@ function sayCards(b: Billing, heading: string): void {
   for (const l of lines) say(`    ${l}`)
 }
 
-/** The active plans by repository, from getPlans: what the cards pay for.
- *  A failed read is said and is not a failure of the command; the cards
- *  above it are already shown. */
+/** The active monthly plans by repository, from getPlans: what the cards
+ *  pay for. One-time scans are not plans and are left out (Varsha's test,
+ *  P6: four of them were listed under "Active plans"). A failed read is said
+ *  and is not a failure of the command; the cards above it are already shown. */
 async function sayPlans(key: string): Promise<void> {
   let lines: string[]
   try { lines = planLines((await getPlans(key)).plans ?? []) } catch (e) {
     say(`${cross} Could not list your plans: ${(e as Error).message}`)
     return
   }
-  if (!lines.length) { say(`${dot} No active plans.`); return }
-  say(`${tick} Active plans:`)
+  if (!lines.length) { say(`${dot} No monthly plans.`); return }
+  say(`${tick} Monthly plans:`)
   for (const l of lines) say(`    ${l}`)
 }
 
@@ -75,7 +76,8 @@ export async function runBilling(opts: BillingOptions = {}): Promise<number> {
   const link = page.link
   const opened = opts.browser === false ? false : openBrowser(link)
   const where = page.what === 'card' ? 'Stripe\'s page for saving a card' : page.what === 'portal' ? 'your cards on Stripe' : 'your payment methods'
-  say(opened ? `${tick} Opened ${where} in the browser: ${link}` : `${dot} Open this link in a browser to add or change a card: ${link}`)
+  if (opened) say(`${tick} Opened ${where} in the browser.`)
+  else { say(`${dot} Open this link in a browser to add or change a card:`); say(`    ${link}`) }
   const was = cardsFingerprint(before)
   let now = before
   const minutes = Number(opts.timeout)

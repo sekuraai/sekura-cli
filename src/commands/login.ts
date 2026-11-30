@@ -1,7 +1,8 @@
 // `sekura login`: sign in here (in the browser, or with a code on another
-// device) and put the key into every tool already connected, then the
-// account and a repository. For someone who skipped the sign-in during
-// init, revoked the key, or wants another repository. `sekura logout`:
+// device) and put the key into every tool already connected, and stop
+// there. For someone who skipped the sign-in during init or revoked the key.
+// It went on into the Terms and "Which repository should Sekura scan?"
+// (Varsha's test, R6); signing in is not a request to scan. `sekura logout`:
 // forget the saved key.
 
 import { Command } from 'commander'
@@ -11,9 +12,15 @@ import { credentialsPath, forgetKey, hostOf, readSavedKey, savedCredentials } fr
 import { EXIT, Exit } from '../exit.js'
 import { howToScan, toolLogin } from '../guide.js'
 import { revokeSessionKey, toolKeyFor, toolKeyName } from '../session.js'
-import { ensureRepository, ensureSignedIn, ensureTerms } from '../steps.js'
+import { ensureSignedIn } from '../steps.js'
+import { defaultRepository } from '../state.js'
 import type { Wait } from '../ui.js'
 import { cross, dot, say, tick } from '../ui.js'
+
+/** A tool name that names two things ("Devin Desktop and the Devin CLI")
+ *  takes a plural verb: "Devin Desktop and the Devin CLI keep their own
+ *  sign-in", not "keeps its" (Varsha's test, R6). */
+export const plural = (name: string): boolean => / and /.test(name)
 
 export type LoginOptions = { cwd?: string; device?: boolean; legacyLogin?: boolean; browser?: boolean; wait?: Wait }
 
@@ -48,7 +55,7 @@ export async function runLogin(opts: LoginOptions): Promise<number> {
     names.push(s.tool.name)
     if (!carriesKey(s.target)) {
       const cmd = toolLogin(s)
-      if (cmd) say(`${dot} ${s.tool.name} keeps its own sign-in: run ${cmd} when you first use it there`)
+      if (cmd) say(`${dot} ${s.tool.name} ${plural(s.tool.name) ? 'keep their' : 'keeps its'} own sign-in: run ${cmd} when you first use it there`)
       continue
     }
     const r = applyStep(s)
@@ -59,16 +66,15 @@ export async function runLogin(opts: LoginOptions): Promise<number> {
   }
   if (!names.length) say(`${dot} No tool on this machine has Sekura yet: run npx sekura@latest init.`)
 
-  say()
-  await ensureTerms(session, { interactive, browser: opts.browser, wait: opts.wait, soft: true })
-  const repo = await ensureRepository(session, { interactive, browser: opts.browser, wait: opts.wait, cwd, soft: true })
-  if (names.length) { say(); howToScan(names, repo, session.account) }
+  const a = session.account
+  if (a?.termsAccepted === false || a?.termsUpdated === true) { say(); say(`${dot} Terms not accepted yet. A scan cannot start before that: npx sekura@latest terms`) }
+  if (names.length) { say(); howToScan(names, defaultRepository(), a) }
   say()
   return failed
 }
 
 export const loginCommand = new Command('login')
-  .description('Sign in to Sekura with a GitHub code, give your connected tools a key, accept the Terms and pick a repository.')
+  .description('Sign in to Sekura with a GitHub code and give your connected tools a key.')
   .option('--legacy-login', 'sign in on a Sekura page instead of with a GitHub code')
   .option('--device', 'with --legacy-login: sign in with a code on another device')
   .option('--no-browser', 'print links instead of opening them')

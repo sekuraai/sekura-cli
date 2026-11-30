@@ -19,11 +19,11 @@ export async function runScan(repo: string | undefined, opts: ScanOptions = {}):
       flags: opts,
       command: `npx sekura@latest scan ${repository}`,
       question: `Do you agree, and start the scan of ${repository}?`,
-      sayQuote: sayText,
+      sayQuote: (text) => sayText(text, repository),
     })
     if (agreed.kind === 'quoted') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
-    await afterStart(key, outcome, { what: `The scan of ${repository}`, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json, intervalMs: opts.intervalMs, timeoutMs: opts.timeoutMs })
+    await afterStart(key, outcome, { what: `The scan of ${repository}`, repository, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json, intervalMs: opts.intervalMs, timeoutMs: opts.timeoutMs })
   })
 }
 
@@ -36,7 +36,7 @@ export async function runScanShow(scanId: string, opts: ShowOptions = {}): Promi
     const w = await watchScan(key, scanId, {
       ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
       ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}),
-      onStatus: (status) => { if (!scanFinished(status) && !opts.json) say(`${dot} ${status}`) },
+      onStatus: (status) => { if (!scanFinished(status) && !opts.json && !process.stderr.isTTY) say(`${dot} ${status}`) },
     })
     if (w.detail) detail = w.detail
     if (w.result !== 'done') {

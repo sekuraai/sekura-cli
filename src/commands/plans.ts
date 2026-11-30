@@ -1,10 +1,10 @@
 import { Command } from 'commander'
 import { input } from '@inquirer/prompts'
-import { call, getPlans, tools, type Cancelled, type Json, type Plan, type Schedule } from '../api.js'
-import { EXIT, Exit } from '../exit.js'
-import { confirmQuote, requireKey, startWithPayment } from '../flow.js'
+import { call, getPlans, isToolError, tools, type Cancelled, type Json, type Plan, type Schedule } from '../api.js'
+import { EXIT, Exit, messageFor } from '../exit.js'
+import { confirmQuote, requireKey, startWithPayment, type Agreed, type Quoted } from '../flow.js'
 import { monthlyName } from '../payment.js'
-import { select, dot, interactive, printJson, printTable, say, type Column } from '../ui.js'
+import { select, cross, dot, interactive, printJson, printTable, say, type Column } from '../ui.js'
 import { afterStart, ready, resolveRepository, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
 
 export type PlansOptions = { json?: boolean }
@@ -73,6 +73,18 @@ const localZone = (): string => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
 }
 
+/** An IANA zone this machine's Intl knows, as the server checks it. */
+export function validZone(raw: string): boolean {
+  if (!raw.trim()) return false
+  try { new Intl.DateTimeFormat('en-US', { timeZone: raw.trim() }); return true } catch { return false }
+}
+
+/** The day an on-demand Weekly plan carries. A server before 30 November
+ *  2026 refuses an on-demand weekly schedule with no weekday ("a weekday is
+ *  required … call quoteAlways again", Varsha's test, P4), though nothing
+ *  runs on it; production is such a server, so the CLI always sends one. */
+const ON_DEMAND_WEEKDAY = 1
+
 export type ScheduleFlags = { onDemand?: boolean; weekday?: string; time?: string; tz?: string; every?: string | number }
 
 const flagged = (f: ScheduleFlags): boolean => !!f.onDemand || f.weekday !== undefined || f.time !== undefined || f.every !== undefined
@@ -80,10 +92,11 @@ const flagged = (f: ScheduleFlags): boolean => !!f.onDemand || f.weekday !== und
 export function scheduleFromFlags(tier: string | undefined, f: ScheduleFlags): Schedule {
   const kind = cadenceOf(tier)
   const tz = f.tz?.trim() || localZone()
+  if (!validZone(tz)) throw new Exit(EXIT.error, `--tz takes a time zone such as Europe/London or America/New_York; ${tz} is not one.`)
   const minute = f.time !== undefined ? minuteOf(f.time) : 540
   if (f.onDemand) {
     if (f.weekday !== undefined || f.every !== undefined) throw new Exit(EXIT.error, '--on-demand means no scheduled runs, so it does not go with --weekday or --every.')
-    return { kind, minute, tz, onDemand: true }
+    return kind === 'weekly' ? { kind, weekday: ON_DEMAND_WEEKDAY, minute, tz, onDemand: true } : { kind, minute, tz, onDemand: true }
   }
   if (kind === 'weekly') {
     if (f.every !== undefined) throw new Exit(EXIT.error, '--every is for More frequently (--tier frequent). Weekly takes --weekday and --time.')
@@ -96,9 +109,8 @@ export function scheduleFromFlags(tier: string | undefined, f: ScheduleFlags): S
   return { kind, minute, tz, everyDays: every }
 }
 
-async function askSchedule(tier: string | undefined): Promise<Schedule> {
+async function askSchedule(tier: string | undefined, givenTz?: string): Promise<Schedule> {
   const kind = cadenceOf(tier)
-  const tz = localZone()
   const how = await select<'on-demand' | 'scheduled'>({
     message: 'When should it scan?',
     choices: [
@@ -106,7 +118,14 @@ async function askSchedule(tier: string | undefined): Promise<Schedule> {
       { name: `On demand: you start each scan yourself with sekura plan run (${kind === 'weekly' ? 'at most once in seven days' : 'at most once a day'})`, value: 'on-demand' },
     ],
   })
-  if (how === 'on-demand') return { kind, minute: 540, tz, onDemand: true }
+  if (how === 'on-demand') return scheduleFromFlags(tier, { onDemand: true, tz: givenTz })
+  // The time zone was shown in the time question but never asked (Varsha's
+  // test, P1): this machine's zone is the default, and --tz answers it.
+  const tz = givenTz?.trim() || (await input({
+    message: 'Time zone?',
+    default: localZone(),
+    validate: (v) => validZone(v) || 'A time zone such as Europe/London or America/New_York',
+  })).trim()
   const flags: ScheduleFlags = { tz }
   if (kind === 'weekly') {
     flags.weekday = String(await select<number>({ message: 'Which day?', choices: DAYS.map((d, i) => ({ name: d[0].toUpperCase() + d.slice(1), value: i })), default: 1 }))
@@ -119,8 +138,30 @@ async function askSchedule(tier: string | undefined): Promise<Schedule> {
 
 async function scheduleFor(tier: string | undefined, f: ScheduleFlags, command: string): Promise<Schedule> {
   if (flagged(f)) return scheduleFromFlags(tier, f)
-  if (interactive()) return askSchedule(tier)
+  if (interactive()) return askSchedule(tier, f.tz)
   throw new Exit(EXIT.error, `${command} needs a schedule when there is no terminal to ask in: ${cadenceOf(tier) === 'weekly' ? '--weekday <day> --time <HH:MM>' : '--every <1|2|3> --time <HH:MM>'}, or --on-demand. --tz names the time zone; the default is this machine's.`)
+}
+
+/**
+ * Quotes with a schedule, and asks for it again when the server refuses it.
+ * An interactive run ended on the refusal, with words for an agent ("correct
+ * the schedule and call quoteAlways again", Varsha's test, P4). A schedule
+ * that came from flags is the caller's to correct, so that still ends the run.
+ */
+async function quoteSchedule(
+  f: ScheduleFlags & { confirm?: string; yes?: boolean },
+  ask: () => Promise<Json>,
+  quote: (args: Json) => Promise<Agreed | Quoted>,
+): Promise<Agreed | Quoted> {
+  for (;;) {
+    const args = await ask()
+    try { return await quote(args) } catch (e) {
+      const asked = !f.confirm && !f.yes && !flagged(f) && interactive()
+      if (!asked || !isToolError(e, 'invalid_schedule')) throw e
+      const why = /cannot be used: (.+?)\. Nothing/.exec(messageFor(e))?.[1]
+      say(`${cross} That schedule cannot be used${why ? `: ${why}` : ''}. Nothing was changed or charged. Choose another:`)
+    }
+  }
 }
 
 const withScheduleOptions = (cmd: Command): Command => cmd
@@ -146,19 +187,20 @@ export async function runPlanStart(repo: string | undefined, opts: PlanStartOpti
   const tier = tierOf(opts.tier)
   const command = `npx sekura@latest plan start ${repository}`
   await ready(async () => {
-    const args = opts.confirm ? { repository } : { repository, tier, schedule: await scheduleFor(tier, opts, command) }
-    const agreed = await confirmQuote({
-      op: 'quoteAlways',
-      args,
-      fetch: () => tools.quoteAlways(key, args as { repository: string; schedule: Schedule; tier: string }),
-      flags: opts,
-      command,
-      question: `Do you agree, and start ${tier === 'pro' ? 'More frequently' : 'Weekly'} for ${repository}?`,
-      sayQuote: sayText,
-    })
+    const agreed = await quoteSchedule(opts,
+      async () => (opts.confirm ? { repository } : { repository, tier, schedule: await scheduleFor(tier, opts, command) }),
+      (args) => confirmQuote({
+        op: 'quoteAlways',
+        args,
+        fetch: () => tools.quoteAlways(key, args as { repository: string; schedule: Schedule; tier: string }),
+        flags: opts,
+        command,
+        question: `Do you agree, and start ${tier === 'pro' ? 'More frequently' : 'Weekly'} for ${repository}?`,
+        sayQuote: (text) => sayText(text, repository),
+      }))
     if (agreed.kind === 'quoted') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
-    await afterStart(key, outcome, { what: `The plan for ${repository}`, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json })
+    await afterStart(key, outcome, { what: `The plan for ${repository}`, repository, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json })
   })
 }
 
@@ -176,29 +218,30 @@ export async function runPlanSchedule(repo: string | undefined, opts: PlanSchedu
   const repository = resolveRepository(repo, opts.cwd)
   const command = `npx sekura@latest plan schedule ${repository}`
   await ready(async () => {
-    let args: Json = { repository }
+    let plan: Plan | undefined
     if (!opts.confirm) {
-      const plan = await planFor(key, repository)
+      plan = await planFor(key, repository)
       if (!plan || !monthlyName(plan)) throw new Exit(EXIT.error, `${repository} has no monthly plan to schedule. To start one: npx sekura@latest plan start ${repository}`)
-      args = { repository, schedule: await scheduleFor(plan.tier ?? plan.plan, opts, command) }
     }
-    const agreed = await confirmQuote({
-      op: 'quoteSchedule',
-      args,
-      fetch: () => tools.quoteSchedule(key, args as { repository: string; schedule: Schedule }),
-      flags: opts,
-      command,
-      question: `Change the schedule for ${repository}?`,
-      sayQuote: sayText,
-    })
+    const agreed = await quoteSchedule(opts,
+      async () => (plan ? { repository, schedule: await scheduleFor(plan.tier ?? plan.plan, opts, command) } : { repository }),
+      (args) => confirmQuote({
+        op: 'quoteSchedule',
+        args,
+        fetch: () => tools.quoteSchedule(key, args as { repository: string; schedule: Schedule }),
+        flags: opts,
+        command,
+        question: `Change the schedule for ${repository}?`,
+        sayQuote: (text) => sayText(text, repository),
+      }))
     if (agreed.kind === 'quoted') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     if (outcome.kind === 'started') {
       if (opts.json) printJson(outcome.data)
-      else sayText(outcome.text)
+      else sayText(outcome.text, repository)
       return
     }
-    await afterStart(key, outcome, { what: `The new schedule for ${repository}`, watch: false, json: opts.json })
+    await afterStart(key, outcome, { what: `The new schedule for ${repository}`, repository, watch: false, json: opts.json })
   })
 }
 
@@ -217,35 +260,36 @@ export async function runPlanChange(repo: string | undefined, opts: PlanChangeOp
   const repository = resolveRepository(repo, opts.cwd)
   const command = `npx sekura@latest plan change ${repository}`
   await ready(async () => {
-    let args: Json = { repository }
+    let to: TierId | null = null
     let toName = 'the other plan'
     if (!opts.confirm) {
       const plan = await planFor(key, repository)
       if (!plan || !monthlyName(plan)) throw new Exit(EXIT.error, `${repository} has no monthly plan to change. To start one: npx sekura@latest plan start ${repository}`)
       const now = tierOf(plan.tier === 'pro' ? 'pro' : 'always')
-      const to = opts.to ? tierOf(opts.to) : now === 'pro' ? 'always' : 'pro'
+      to = opts.to ? tierOf(opts.to) : now === 'pro' ? 'always' : 'pro'
       if (to === now) throw new Exit(EXIT.error, `${repository} is already on ${monthlyName(plan)}. To change when it scans: npx sekura@latest plan schedule ${repository}`)
       toName = to === 'pro' ? 'More frequently' : 'Weekly'
       if (!flagged(opts) && interactive()) say(`  ${toName} scans ${to === 'pro' ? 'every one to three days' : 'once a week'}. Choose its schedule:`)
-      args = { repository, tier: to, schedule: await scheduleFor(to, opts, command) }
     }
-    const agreed = await confirmQuote({
-      op: 'quotePlanChange',
-      args,
-      fetch: () => tools.quotePlanChange(key, args as { repository: string; tier: string; schedule?: Schedule }),
-      flags: opts,
-      command,
-      question: `Move ${repository} to ${toName}?`,
-      sayQuote: sayText,
-    })
+    const agreed = await quoteSchedule(opts,
+      async () => (to ? { repository, tier: to, schedule: await scheduleFor(to, opts, command) } : { repository }),
+      (args) => confirmQuote({
+        op: 'quotePlanChange',
+        args,
+        fetch: () => tools.quotePlanChange(key, args as { repository: string; tier: string; schedule?: Schedule }),
+        flags: opts,
+        command,
+        question: `Move ${repository} to ${toName}?`,
+        sayQuote: (text) => sayText(text, repository),
+      }))
     if (agreed.kind === 'quoted') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     if (outcome.kind === 'started') {
       if (opts.json) printJson(outcome.data)
-      else sayText(outcome.text)
+      else sayText(outcome.text, repository)
       return
     }
-    await afterStart(key, outcome, { what: `The plan change for ${repository}`, watch: false, json: opts.json })
+    await afterStart(key, outcome, { what: `The plan change for ${repository}`, repository, watch: false, json: opts.json })
   })
 }
 
@@ -263,11 +307,11 @@ export async function runPlanRun(repo: string | undefined, opts: PlanRunOptions 
       flags: opts,
       command: `npx sekura@latest plan run ${repository}`,
       question: `Start a scan of ${repository} now?`,
-      sayQuote: sayText,
+      sayQuote: (text) => sayText(text, repository),
     })
     if (agreed.kind === 'quoted') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
-    await afterStart(key, outcome, { what: `The scan of ${repository}`, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json })
+    await afterStart(key, outcome, { what: `The scan of ${repository}`, repository, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json })
   })
 }
 
@@ -285,12 +329,12 @@ export async function runPlanCancel(repo: string | undefined, opts: PlanCancelOp
       flags: opts,
       command: `npx sekura@latest plan cancel ${repository}`,
       question: `Cancel the plan for ${repository}?`,
-      sayQuote: sayText,
+      sayQuote: (text) => sayText(text, repository),
     })
     if (agreed.kind === 'quoted') return
     const reply = await call<Cancelled>(key, agreed.confirmOperation, withoutConfirm(agreed.confirmArguments as Json))
     if (opts.json) printJson(reply.data)
-    else sayText(reply.text)
+    else sayText(reply.text, repository)
   })
 }
 

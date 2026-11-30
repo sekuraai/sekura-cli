@@ -20,6 +20,7 @@ import { EXIT, Exit, exitCodeFor, messageFor } from '../exit.js'
 import { howToScan, nextSteps } from '../guide.js'
 import { currentSession, signInFresh, toolKeyFor, toolKeyName, type Session } from '../session.js'
 import { ensureRepository, ensureTerms, type TermsStep } from '../steps.js'
+import { getTerms } from '../terms.js'
 import { runScan } from './scan.js'
 import { personText } from './shared.js'
 import { select, checkbox, ask, banner, c, cross, dot, say, step, tick, warn, type Wait } from '../ui.js'
@@ -147,6 +148,21 @@ async function firstScan(repo: string, opts: InitOptions, cwd: string, key: stri
   }
 }
 
+/** What the account steps after the review will still do. A returning
+ *  person was promised the Terms, the GitHub App and a first scan they had
+ *  long done (Varsha's test, R1). Without a session yet, all of it. */
+async function stillToDo(session: Session | null, scan: boolean): Promise<string[]> {
+  const first = 'your first scan (quoted before it starts)'
+  if (!session?.account) return ['Terms', 'GitHub App', 'a repository', ...(scan ? [first] : [])]
+  const a = session.account
+  return [
+    ...(a.termsAccepted !== true || a.termsUpdated === true ? ['Terms'] : []),
+    ...(a.installations ? [] : ['GitHub App']),
+    'a repository',
+    ...(scan && a.freeScanAvailable !== false && await noScanYet(session.key) ? [first] : []),
+  ]
+}
+
 export async function runInit(opts: InitOptions): Promise<InitResult> {
   const interactive = !opts.yes && !!process.stdin.isTTY && !!process.stderr.isTTY
   const unattended = !opts.yes && !interactive
@@ -177,7 +193,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       say(present === true ? `${tick} ${t.name}  ${c.dim('connected')}` : `${warn} ${t.name}  ${c.dim('needs setup')}`)
     }
     const missing = TOOLS.length - detected.length
-    if (missing > 0) say(`  ${c.dim(`○ ${missing} more supported tools, not installed here`)}`)
+    if (missing > 0) say(`  ${c.dim(`○ ${missing} more supported ${missing === 1 ? 'tool' : 'tools'}, not installed here`)}`)
   }
   let scope: Scope = opts.scope ?? 'user'
   const inProject = isProjectDir(cwd)
@@ -198,7 +214,10 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
 
   // 2. One question, with Edit for the four it stands for.
   if (interactive && chosen.length) {
-    const open = { tools: !opts.tools, scope: !opts.scope && inProject, skill: opts.skill === undefined, login: opts.login === undefined }
+    // "Where?" is always asked when it was not given (Varsha's test, F3: it
+    // was left out outside a project folder, though the menu names it); there,
+    // "This project only" is shown but cannot be picked.
+    const open = { tools: !opts.tools, scope: !opts.scope, skill: opts.skill === undefined, login: opts.login === undefined }
     if (open.tools || open.scope || open.skill || open.login) {
       step('Choose tools')
       const names = chosen.map((id) => toolById(id)?.name ?? id)
@@ -226,8 +245,9 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
             message: 'Where?',
             choices: [
               { name: 'Every project (your user settings)', value: 'user' },
-              { name: `This project only (${tilde(cwd)})`, value: 'project' },
+              { name: `This project only (${tilde(cwd)})`, value: 'project', disabled: inProject ? false : '(run it inside a project folder)' },
             ],
+            default: scope,
           })
         }
         if (open.skill) skill = await ask('Install the skill? It teaches your agent to quote every scan first.', { default: true, short: 'Install the skill?' })
@@ -263,7 +283,10 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   if (willSignIn) say(`${dot} Sign in with GitHub ${c.dim(`(key kept in ${tilde(credentialsPath())})`)}`)
   for (const s of shown.steps) say(`${dot} ${opts.dryRun ? describeStep(s, true) : planLine(s)}`)
   for (const s of shown.skipped) say(`${dot} ${s.tool.name}: ${c.dim(`skipped, ${s.why}`)}`)
-  if (account) say(`${dot} Then: Terms, GitHub App, a repository${opts.scan === false ? '' : ', your first scan (quoted before it starts)'}`)
+  if (account) {
+    const left = await stillToDo(session, opts.scan !== false)
+    if (left.length) say(`${dot} Then: ${left.join(', ')}`)
+  }
   say(`  ${c.dim('Nothing else is changed.')}`)
   say()
   if (opts.dryRun) return { written: 0, byHand: 0, failed: 0 }
@@ -335,6 +358,13 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     try { terms = await ensureTerms(session, flags) } catch (e) {
       if ((e as Error)?.name === 'ExitPromptError') throw e
       say(`${dot} The Terms could not be checked just now: ${messageFor(e)}`)
+    }
+    // The heading stood alone with nothing under it for a returning person
+    // (Varsha's test, R1).
+    if (terms === 'current') {
+      // Only a key from the GitHub-code sign-in reaches the CLI routes.
+      const version = session.kind === 'cli' ? await getTerms(session.key).then((t) => t.version, () => null) : null
+      say(`${tick} Terms already accepted${version ? ` ${c.dim(`(version ${version})`)}` : ''}`)
     }
     step('GitHub App and repository')
     try { repo = await ensureRepository(session, flags) } catch (e) {

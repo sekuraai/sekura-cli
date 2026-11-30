@@ -13,6 +13,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir, platform } from 'node:os'
 import { join, delimiter } from 'node:path'
+import { setCommandOrigin } from './ui.js'
 
 /** The home directory, overridable for tests. */
 export const home = (): string => process.env.SEKURA_HOME || homedir()
@@ -50,6 +51,9 @@ export const ENDPOINT_SOURCE: 'env' | 'saved' | 'default' = fromEnv ? 'env' : fr
 /** Every link the CLI prints is on the server it talks to: dev.sekura.ai's
  *  pages for a dev key, never production's. */
 export const ORIGIN = new URL(ENDPOINT).origin
+// Every command printed from here on names this server unless it is
+// production (ui.ts, withEndpoint).
+setCommandOrigin(ORIGIN === new URL(PRODUCTION).origin ? null : ORIGIN)
 /** The server's host, where prose names it: sekura.ai, or dev.sekura.ai. */
 export const HOST = new URL(ENDPOINT).host
 export const link = (path: string): string => `${ORIGIN}${path.startsWith('/') ? path : `/${path}`}`
@@ -99,6 +103,13 @@ export function gooseDir(h = home()): string {
   return join(xdg(h), 'goose')
 }
 
+/** Devin's own user configuration: ~/.config/devin on macOS and Linux,
+ *  %APPDATA%\\devin on Windows. */
+export function devinFile(h: string, name: string): string {
+  if (platform() === 'win32') return join(process.env.APPDATA || join(h, 'AppData', 'Roaming'), 'devin', name)
+  return join(xdg(h), 'devin', name)
+}
+
 /** True when `bin` is an executable on PATH. */
 export function onPath(bin: string): boolean {
   const exts = platform() === 'win32' ? ['.exe', '.cmd', '.bat', ''] : ['']
@@ -122,7 +133,7 @@ export type Target =
   | { kind: 'json'; path: string; key: string; entry: Record<string, unknown> }
   | { kind: 'toml'; path: string; table: string; lines: string[] }
   | { kind: 'yaml'; path: string; key: string; lines: string[] }
-  | { kind: 'command'; bin: string; add: string[]; remove: string[]; get?: string[]; list?: string[] }
+  | { kind: 'command'; bin: string; add: string[]; remove: string[]; get?: string[]; list?: string[]; own?: string[] }
   | { kind: 'link'; href: string; note: string }
 
 export type Tool = {
@@ -268,7 +279,17 @@ export const TOOLS: Tool[] = [
   {
     id: 'tools-devin', name: 'Devin Desktop and the Devin CLI',
     detect: () => onPath('devin'),
-    user: () => [{ kind: 'command', bin: 'devin', add: ['mcp', 'add', SERVER_NAME, ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'] }],
+    // `devin mcp list` also lists the servers Devin imports from Claude
+    // Code's ~/.claude.json (and Cursor's, Zed's, OpenCode's), so after a
+    // Claude Code-only setup Devin read as connected though the CLI never
+    // wrote to it (Varsha's test, R1). Its own entry is read from its own
+    // files (docs.devin.ai, MCP configuration: mcp_config.json since
+    // v3000.3, mcpServers in config.json before). `-s user`: without it,
+    // `devin mcp add` writes to the folder the CLI was run in.
+    user: (h) => [{
+      kind: 'command', bin: 'devin', add: ['mcp', 'add', '-s', 'user', SERVER_NAME, ENDPOINT], remove: ['mcp', 'remove', SERVER_NAME], list: ['mcp', 'list'],
+      own: [devinFile(h, 'mcp_config.json'), devinFile(h, 'config.json')],
+    }],
     signIn: `run devin mcp login ${SERVER_NAME}.`,
     next: `start a new devin session, or restart Devin Desktop.`,
     login: ['mcp', 'login', SERVER_NAME],

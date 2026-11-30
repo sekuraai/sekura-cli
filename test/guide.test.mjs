@@ -77,7 +77,8 @@ test('with no installation the repository step gives the github.com install link
   sekura({ getAccount: [{ termsAccepted: true }], listRepositories: [none] })
   assert.equal(await ensureRepository(cliSession(), { interactive: false, soft: true, cwd: PROJECT }), null)
   process.stderr.write = write
-  assert.match(said, /Install it and choose repositories at https:\/\/github\.com\/apps\/sekura\/installations\/new\?state=signed/)
+  // The link on a line of its own, never broken (Varsha's test, F8).
+  assert.match(said, /Install it and choose repositories at:\n {4}https:\/\/github\.com\/apps\/sekura\/installations\/new\?state=signed\n/)
   await assert.rejects(ensureRepository(cliSession(), { interactive: false, cwd: PROJECT }), (e) => e instanceof Exit && e.code === EXIT.accountNotReady)
 })
 

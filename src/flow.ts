@@ -147,7 +147,7 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
     return { kind: 'agreed', how: 'yes-flag', confirmOperation: q.confirmOperation, confirmArguments: withPayment(q.confirmArguments, paymentFromFlag(q, flags.card)), amountCents: amount, quoteId: null, quote: q }
   }
 
-  if (!interactive()) throw new Exit(EXIT.agreementRequired, `There is no terminal to agree in, so nothing was started. Run ${again}, show the quote to the person, then --confirm <quoteId>.`)
+  if (!interactive()) throw new Exit(EXIT.agreementRequired, `There is no terminal to agree in, so nothing was started. Run ${again}, agree to the quote it prints, then run it with --confirm <quoteId>.`)
 
   const payment = await askPayment(q, flags.card)
   const agreed = await ask(req.question ?? 'Do you agree?', { default: false, short: 'Do you agree?' })
@@ -157,23 +157,36 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
 
 export type PaymentWait = { result: 'done' | 'skipped' | 'timeout'; state: PaymentState; plan: Plan | undefined }
 
-export type WaitOptions = { timeoutMs?: number; intervalMs?: number; message?: string }
+export type WaitOptions = { timeoutMs?: number; intervalMs?: number; message?: string | (() => string) }
 
 export async function planById(key: string, planId: string): Promise<Plan | undefined> {
   return (await getPlans(key)).plans.find((p) => p.id === planId)
 }
 
+/** How often a payment is asked about, and how long a payment that has
+ *  landed waits for its scan to show before the terminal says so anyway. The
+ *  terminal waited for the scan, not the payment, and noticed a paid Checkout
+ *  about a minute late (Varsha's test, R3). */
+export const PAYMENT_POLL = { intervalMs: 2000, scanGraceMs: 15_000 }
+
 export async function waitForPayment(key: string, planId: string, start: Plan | undefined, opts: WaitOptions = {}): Promise<PaymentWait> {
   let last: Plan | undefined = start
   let state: PaymentState = { kind: 'waiting' }
   let cancelledSeen = 0
-  const result = await waitFor(opts.message ?? 'Waiting for the payment to complete in your browser (Enter to stop waiting)', async () => {
+  let paidAt: number | null = null
+  const m = opts.message ?? 'Waiting for the payment to complete in your browser (Enter to stop waiting)'
+  const waiting = typeof m === 'function' ? m : () => m
+  const result = await waitFor(() => (paidAt ? 'Payment received. Waiting for the scan to start (Enter to stop waiting)' : waiting()), async () => {
     last = await planById(key, planId)
     state = paymentState(start, last)
     if (state.kind === 'cancelled') return ++cancelledSeen >= 2
     cancelledSeen = 0
+    if (state.kind === 'paid') {
+      paidAt ??= Date.now()
+      return Date.now() - paidAt >= PAYMENT_POLL.scanGraceMs
+    }
     return state.kind === 'started'
-  }, { ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}), ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}) })
+  }, { ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}), intervalMs: opts.intervalMs ?? PAYMENT_POLL.intervalMs })
   return { result, state: state as PaymentState, plan: last }
 }
 
@@ -186,9 +199,12 @@ export type StartOutcome =
   | { kind: 'payment-cancelled'; plan: Plan | undefined; planId: string; checkoutUrl: string }
   | { kind: 'payment-pending'; why: 'skipped' | 'timeout' | 'no-plan'; planId: string | null; checkoutUrl: string }
 
+/** A Checkout link is long, and wrapped by the terminal it ran back to the
+ *  left edge (Varsha's test, R3). Opened, it is not printed; otherwise it
+ *  gets a line of its own, never broken. */
 const sayCheckout = (opened: Opened, url: URL): void => {
-  if (opened.opened) say(`${tick} Opened Stripe Checkout in your browser: ${url.href}`)
-  else say(`${dot} Open this link in a browser to pay: ${url.href}`)
+  if (opened.opened) say(`${tick} Opened Stripe Checkout in your browser.`)
+  else { say(`${dot} Open this link in a browser to pay:`); say(`    ${url.href}`) }
 }
 
 export async function startWithPayment(key: string, op: string, args: Json, opts: StartOptions = {}): Promise<StartOutcome> {
@@ -238,7 +254,9 @@ export type ScanWatch = { result: 'done' | 'skipped' | 'timeout'; detail: ScanDe
 export async function watchScan(key: string, scanId: string, opts: WaitOptions & { onStatus?: (status: string, detail: ScanDetail) => void } = {}): Promise<ScanWatch> {
   let detail: ScanDetail | null = null
   let seen: string | null = null
-  const result = await waitFor(opts.message ?? `Scan ${scanId} is running (Enter stops watching; the scan carries on)`, async () => {
+  // The state is part of the one spinner line, updated in place.
+  const message = opts.message ?? (() => `Scan ${scanId} is ${seen?.replace(/_/g, ' ') ?? 'starting'} (Enter stops watching; the scan carries on)`)
+  const result = await waitFor(message, async () => {
     detail = (await tools.getScan(key, { scanId })).data
     const status = String(detail.scan?.status ?? '')
     if (status && status !== seen) { seen = status; opts.onStatus?.(status, detail) }

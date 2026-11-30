@@ -48,15 +48,36 @@ export function wrapLine(line: string, cols: number): string[] {
   return out
 }
 
+/**
+ * The server every printed command must reach. A command printed while the
+ * CLI talks to dev.sekura.ai read "npx sekura@latest scan owner/repo", and
+ * copied as printed it ran against production (Varsha's test, 30 November
+ * 2026, R1 and R3). catalogue.ts sets this once it knows the address; every
+ * line that goes through say() or print() then carries the flag. The flag
+ * goes straight after the package name, so it reaches every subcommand and
+ * is never cut off by the sentence around it; the flag, not
+ * SEKURA_ENDPOINT=…, because PowerShell rejects that form.
+ */
+let commandOrigin: string | null = null
+export const setCommandOrigin = (origin: string | null): void => { commandOrigin = origin }
+export const withEndpoint = (s: string): string =>
+  commandOrigin ? s.replace(/npx sekura@latest(?! --endpoint)/g, `npx sekura@latest --endpoint ${commandOrigin}`) : s
+
+/** True while a spinner line is on screen: a line said then clears it first,
+ *  or the spinner's text and the new line ran together. */
+let spinning = false
+
 export const say = (s = ''): void => {
   const cols = process.stderr.isTTY ? process.stderr.columns || 0 : 0
-  const lines = cols >= 40 ? s.split('\n').flatMap((l) => wrapLine(l, cols - 1)) : [s]
-  process.stderr.write(lines.join('\n') + '\n')
+  const text = withEndpoint(s)
+  const lines = cols >= 40 ? text.split('\n').flatMap((l) => wrapLine(l, cols - 1)) : [text]
+  process.stderr.write(`${spinning ? '\r\x1b[2K' : ''}${lines.join('\n')}\n`)
 }
 
 export const print = (s = ''): void => {
   const cols = process.stdout.isTTY ? process.stdout.columns || 0 : 0
-  const lines = cols >= 40 ? s.split('\n').flatMap((l) => wrapLine(l, cols - 1)) : [s]
+  const text = withEndpoint(s)
+  const lines = cols >= 40 ? text.split('\n').flatMap((l) => wrapLine(l, cols - 1)) : [text]
   process.stdout.write(lines.join('\n') + '\n')
 }
 
@@ -126,11 +147,13 @@ export function spinner(message: string): () => void {
   let f = 0
   const draw = () => { process.stderr.write(`\r${fitLine(`  ${FRAMES[f++ % FRAMES.length]} ${message}`)}`) }
   draw()
+  spinning = true
   const timer = setInterval(draw, 120)
   let stopped = false
   return () => {
     if (stopped) return
     stopped = true
+    spinning = false
     clearInterval(timer)
     process.stderr.write('\r\x1b[2K')
   }
@@ -142,7 +165,11 @@ export function spinner(message: string): () => void {
  * are done": the person is in the browser, and the terminal should notice
  * by itself when they have finished.
  */
-export async function waitFor(message: string, check: () => Promise<boolean>, opts: Wait = {}): Promise<'done' | 'skipped' | 'timeout'> {
+export async function waitFor(message: string | (() => string), check: () => Promise<boolean>, opts: Wait = {}): Promise<'done' | 'skipped' | 'timeout'> {
+  // A message that is a function is read at every frame, so what it says
+  // (a scan's state) changes in place on the one line (Varsha's test, F10:
+  // each new state printed a new line under the spinner's).
+  const text = typeof message === 'function' ? message : () => message
   const interval = opts.intervalMs ?? WAIT.intervalMs
   const deadline = Date.now() + (opts.timeoutMs ?? WAIT.timeoutMs)
   const tty = !!process.stderr.isTTY
@@ -152,9 +179,9 @@ export async function waitFor(message: string, check: () => Promise<boolean>, op
   const onData = (b: Buffer) => { if (/[\r\n]/.test(String(b))) { skipped = true; wake() } }
   if (enter) { process.stdin.on('data', onData); process.stdin.resume() }
   let f = 0
-  const draw = () => { process.stderr.write(`\r${fitLine(`  ${FRAMES[f++ % FRAMES.length]} ${message}`)}`) }
+  const draw = () => { process.stderr.write(`\r\x1b[2K${fitLine(`  ${FRAMES[f++ % FRAMES.length]} ${text()}`)}`) }
   const spin = tty ? setInterval(draw, 120) : null
-  if (tty) draw(); else say(`  ${message}`)
+  if (tty) { draw(); spinning = true } else say(`  ${text()}`)
   const pause = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r() } })
   try {
     for (;;) {
@@ -167,6 +194,7 @@ export async function waitFor(message: string, check: () => Promise<boolean>, op
     }
   } finally {
     if (spin) clearInterval(spin)
+    spinning = false
     if (tty) process.stderr.write('\r\x1b[2K')
     if (enter) { process.stdin.off('data', onData); process.stdin.pause() }
   }

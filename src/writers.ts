@@ -323,10 +323,27 @@ export function signedInByTool(t: Target): boolean {
   return !!l && l.lines.some((x) => (x.match(URLS) ?? []).some(isOurs) && /\bOAuth\b/.test(x) && !/\bnot\b/i.test(x))
 }
 
+/** Whether one of a tool's own JSON files has our entry at our address
+ *  (mcpServers.sekura). Its list is not asked: it shows servers the tool
+ *  imports from other tools' files too. A file that cannot be read as JSON
+ *  leaves it unknown. */
+function ownHas(paths: string[]): boolean | 'unknown' {
+  let unknown = false
+  for (const path of paths) {
+    if (!existsSync(path)) continue
+    let data: unknown
+    try { data = JSON.parse(readFileSync(path, 'utf8')) } catch { unknown = true; continue }
+    const entry = (data as { mcpServers?: Record<string, unknown> } | null)?.mcpServers?.[SERVER_NAME]
+    if (entry && (JSON.stringify(entry).match(URLS) ?? []).some(isOurs)) return true
+  }
+  return unknown ? 'unknown' : false
+}
+
 /** Whether the tool's own command lists our entry at our address, and with
  *  our key when the entry carries one. A tool that does not print its
  *  headers reads as not having it, and the entry is written again. */
 function commandHas(t: Extract<Target, { kind: 'command' }>): boolean | 'unknown' {
+  if (t.own) return ownHas(t.own)
   if (!t.get) return listHas(t)
   const r = spawn(t.bin, t.get, ASK_MS)
   if (r.error) return 'unknown'

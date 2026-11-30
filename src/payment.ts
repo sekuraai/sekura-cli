@@ -65,13 +65,13 @@ const day = (iso: string): string => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
-/** One line per active plan: "owner/repo · Weekly · on demand". */
+/** One line per active monthly plan: "owner/repo · Weekly · on demand".
+ *  A one-time scan's row is active too, but it is not a plan. */
 export function planLines(plans: Plan[]): string[] {
-  return plans.filter((p) => p.status === 'active').map((p) => {
+  return plans.filter((p) => p.status === 'active' && monthlyName(p)).map((p) => {
     const repo = p.owner && p.name ? `${p.owner}/${p.name}` : p.id
-    const monthly = monthlyName(p)
-    const parts = [repo, monthly ?? 'One-time scan']
-    if (monthly && p.schedule?.description) parts.push(p.schedule.description)
+    const parts = [repo, monthlyName(p)!]
+    if (p.schedule?.description) parts.push(p.schedule.description)
     if (p.canceledAt) parts.push(p.currentPeriodEnd ? `cancelled, ends ${day(p.currentPeriodEnd)}` : 'cancelled')
     return parts.join(' · ')
   })

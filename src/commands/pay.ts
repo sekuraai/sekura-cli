@@ -18,8 +18,8 @@ const minutes = (raw: string | number | undefined, fallback: number): number => 
 }
 
 function sayOpened(link: URL, opened: boolean): void {
-  if (opened) say(`${tick} Opened Stripe Checkout in your browser: ${link.href}`)
-  else say(`${dot} Open this link in a browser to pay: ${link.href}`)
+  if (opened) say(`${tick} Opened Stripe Checkout in your browser.`)
+  else { say(`${dot} Open this link in a browser to pay:`); say(`    ${link.href}`) }
 }
 
 function sayOutcome(state: PaymentState, plan: Plan | undefined): void {
@@ -32,7 +32,7 @@ function sayOutcome(state: PaymentState, plan: Plan | undefined): void {
     say(`${tick} Payment received. ${what} has started: scan id ${state.scanId} (${state.scanStatus}).`)
     say(`  ${scanLink(state.scanId)}`)
   } else if (state.kind === 'paid') {
-    say(`${tick} Payment received for ${repo}. The scan starts within a few minutes; ask your coding tool for listScans or getScan to follow it.`)
+    say(`${tick} Payment received for ${repo}. The scan starts within a few minutes: npx sekura@latest scans`)
   } else if (state.kind === 'cancelled') {
     say(`${cross} Checkout was closed without paying, so nothing was charged and ${repo} is back to how it was.`)
   }
@@ -59,7 +59,7 @@ export async function runPay(link: string | undefined, opts: PayOptions = {}): P
   sayOpened(url, opened)
   const key = readKey()
   if (!opts.plan || !key) {
-    say(`${dot} ${key ? 'No plan id was given' : 'Not signed in here (npx sekura@latest login)'}, so this terminal cannot tell when the payment lands. After paying, ask your coding tool for getPlans.`)
+    say(`${dot} ${key ? 'No plan id was given' : 'Not signed in here (npx sekura@latest login)'}, so this terminal cannot tell when the payment lands. After paying: npx sekura@latest plans`)
     return PAY_EXIT.notSignedIn
   }
   const planId = opts.plan
@@ -77,7 +77,7 @@ export async function runPay(link: string | undefined, opts: PayOptions = {}): P
     if (abandoned === 'abandoned') return PAY_EXIT.cancelled
     if (abandoned === 'paid') return PAY_EXIT.paid
   }
-  say(`${dot} ${result === 'skipped' ? 'Stopped waiting' : 'No payment yet'}. The Checkout link stays valid for 24 hours; the scan starts as soon as it is paid. Ask your coding tool for getPlans to check.`)
+  say(`${dot} ${result === 'skipped' ? 'Stopped waiting' : 'No payment yet'}. The Checkout link stays valid for 24 hours; the scan starts as soon as it is paid. To check: npx sekura@latest plans`)
   return PAY_EXIT.timeout
 }
 

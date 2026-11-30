@@ -59,29 +59,118 @@ const AGENT_LINE = /^If the person agrees, call |payment: \{ sharedPaymentToken|
 const CONFIRM_WITH = /; confirm with payment: \{ savedCard: (?:true|\{ card: "[^"]*" \}) \}/g
 const CHECKOUT_HOW = /: leave payment out; the answer is 402 with a Stripe Checkout link to open in the person's browser/
 
-// The server writes a quote for an agent that shows it to a person ("the
+/** The server's tool names. A person at a terminal cannot call any of them,
+ *  so a sentence still naming one after the rewrites below is left out. */
+export const TOOL_NAMES = [
+  'getAccount', 'listRepositories', 'listScans', 'getScan', 'getScanFindings', 'getReportLink', 'getPlans', 'getBilling',
+  'quoteScan', 'startScan', 'quoteAlways', 'startAlways', 'quoteSchedule', 'updateSchedule', 'quotePlanChange', 'changePlan',
+  'quoteRunNow', 'runNow', 'previewCancelScan', 'cancelScan', 'previewCancelPlan', 'cancelPlan', 'quoteComparison', 'startComparison',
+]
+
+/** Words written for an agent, never for the person reading a terminal. */
+export const AGENT_WORDS = new RegExp(`\\bthe person\\b|\\bconnector\\b|\\bconnected tool\\b|\\b(?:${TOOL_NAMES.join('|')})\\b`, 'i')
+
+type Rewrite = [RegExp, string | ((...m: string[]) => string)]
+
+// The server writes for an agent that shows its answer to a person ("the
 // person must read ... Show it to them as it stands"). Printed as it is in a
-// terminal, it talks about the reader in the third person and tells them to
-// show themselves the price (29 November 2026). These turn the agent's
-// sentences into the reader's; anything they do not match is printed as sent.
-const PERSON_REWRITES: [RegExp, string | ((...m: string[]) => string)][] = [
+// terminal, it talks about the reader in the third person, tells them to
+// show themselves the price (29 November 2026), and names tools they cannot
+// call: getScan, quoteAlways, cancelScan, "as given through this connector"
+// (Varsha's test, 30 November 2026: F10, R2, R4, P1, C3, C4, C7, X1). These
+// are the server's own sentences (sekura-www src/connector), turned into the
+// reader's; a sentence none of them reaches that still speaks to an agent is
+// left out rather than printed.
+const PERSON_REWRITES: Rewrite[] = [
   [/, the person must read and agree to the authorization below\. Show it to them as it stands, with [^.]*?, and ask whether they agree\./g, ': read the authorization below, and agree only if it is right.'],
-  [/Before Sekura (brings forward|starts) (.+?), show the person what it does below and ask whether they agree\./g, (_m, verb, what) => `Sekura ${verb === 'starts' ? 'would start' : 'would bring forward'} ${what}. Here is what it does.`],
+  // "Before Sekura moves o/r to More frequently, show the person the change
+  // below and ask whether they agree." and its kin for a schedule, a run now.
+  [/Before Sekura (\w+?)s (.+?), show the person (what it does|the change) below and ask whether they agree\./g,
+    (_m, verb, what, kind) => `Sekura would ${verb} ${what}. Here is ${kind === 'the change' ? 'the change' : 'what it does'}.`],
+  [/ ?Show the person what that means and ask whether they agree\./g, ''],
   [/This account's free[ ]first[ ]scan is still available(?:, on sekura\.ai only)?: the person starts it themselves (?:by running `[^`]+` in a terminal, or )?at (\S+?)\. It is not started through a connected tool, and confirming here buys a one-time scan at (\$[\d.,]+) instead\./g,
     (_m, url, price) => `Your first scan is still free, at ${url}. Agreeing here buys a one-time scan at ${price} instead.`],
+  [/The free[ ]first[ ]scan is started on sekura\.ai by the person, at (\S+?), not through a connected tool\. Through this connection a scan is a one-time scan: call \w+ to show the person the price, and confirm with \w+ only once they agree\./g,
+    (_m, url) => `Your first scan is free, and starts on the website, at ${url}. Here, a scan is a paid one-time scan.`],
   // The refusal for a stale wording tells an agent to re-quote and show the
   // person; in a terminal the person is the reader (29 November 2026).
   [/The authorization wording has changed since it was shown: the current version is \S+\. Nothing was started\. Call \w+ again to get the current text, show it to the person, and confirm with \w+ and disclosureVersion "[^"]+" only once they agree\.(?:\s+https?:\/\/\S+)?/g,
     'The authorization wording changed since you saw it. Nothing was started. Run the same command again to see the current wording.'],
+  // "Nothing is charged" said twice in one breath (Varsha's test, F10).
+  [/Nothing is charged\. This is the account's free[ ]first[ ]scan: no card is needed and nothing is charged\./g, 'Your first scan is free: nothing is charged.'],
+  [/This is the account's free[ ]first[ ]scan: no card is needed and nothing is charged\./g, 'Your first scan is free: no card is needed and nothing is charged.'],
+  [/;\s*getScan with that id reports progress\./g, '.'],
+  [/\.\s*getScan with that id reports progress, and the report/g, '. The report'],
+  [/\s*getScan with that id reports progress\./g, ''],
+  [/The authorization was recorded in this account's name, as given through this connector\./g, 'Your authorization is recorded on your account.'],
+  [/(?:under )?a new authorization recorded in the person's name through this connector/g, 'a new authorization in your name'],
+  [/listScans shows it once it has started/g, 'npx sekura@latest scans shows it once it has started'],
+  [/;\s*the answer to updateSchedule states when the next scan runs/g, ''],
+  [/\(scan id ([\w-]+)\)([^()]*?)[.;] cancelScan stops it while its five-minute window is open\./g,
+    (_m, id, rest) => `(scan id ${id})${rest}. To stop it inside its five-minute cancel window: npx sekura@latest scan cancel ${id}`],
+  [/until the person pays on that page, and if they close it/g, 'until you pay on that page, and if you close it'],
+  [/; correct the schedule and call \w+ again\./g, '; choose another schedule.'],
+  [/; call \w+ again for how it would be paid now\./g, '; run the same command again to see how it would be paid now.'],
+  [/,? or call \w+ again for how it would be paid now\./g, ', or run the same command again to see how it would be paid now.'],
+  [/\b[Cc]all (\w+)(?: again)?(?: with the same arguments)?,? (?:to )?show the person [^.]*?only once they (?:agree|pick one)\./g, 'Run the same command again to see it.'],
+  [/in the person's browser/g, 'in your browser'],
+  [/the person's name/g, 'your name'],
+  [/as the person chooses/g, 'as you choose'],
 ]
 
-export function personText(text: string): string {
+/** One sentence at a time, for the last check: a period that ends a sentence
+ *  is followed by a space and a capital; one inside a URL or "e.g." is not. */
+const sentences = (line: string): string[] => line.split(/(?<=[.!?])\s+(?=[A-Z])/)
+
+/** The repository as the person typed it, where the server answered with its
+ *  lower-cased canonical name ("varsha311002/navidrome", Varsha's test, F10). */
+export function namedAs(text: string, repo?: string): string {
+  if (!repo || !repo.includes('/')) return text
+  const esc = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return text.replace(new RegExp(`(?<![\\w./-])${esc}(?![\\w-]|\\.[\\w])`, 'gi'), repo)
+}
+
+/** "How it can be paid, as the person chooses …" and its list of options,
+ *  each with the value an agent sends, became one plain line. The chooser
+ *  below the quote asks how to pay; "Change payment method" is not one of
+ *  its choices, so the line does not offer it (Varsha's test, R4). */
+function paymentLine(items: string[]): string {
+  const cards: string[] = []
+  let checkout = false
+  for (const raw of items) {
+    const item = raw.replace(/^- /, '')
+    if (/^Pay with a Checkout link\b/.test(item)) { checkout = true; continue }
+    if (/^(Change payment method|A Shared Payment Token)\b/.test(item)) continue
+    const card = /^(.+?)(?: \((?:the )?default card\))?: charged in place/.exec(item)
+    if (card) cards.push(`${card[1]}${/default card\)/.test(item) ? ' (default)' : ''}`)
+  }
+  const ways = [...cards, ...(checkout ? [cards.length ? 'a Stripe Checkout page' : 'a Stripe Checkout page in your browser'] : [])]
+  return `Payment: ${ways.length > 1 ? `${ways.slice(0, -1).join(', ')} or ${ways[ways.length - 1]}` : ways[0] ?? 'as Sekura names it'}`
+}
+
+export function personText(text: string, repo?: string): string {
   const out: string[] = []
-  for (const raw of text.split('\n')) {
+  const lines = text.split('\n')
+  let inAuth = false
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]
+    // The authorization is the hashed text the person agrees to: never
+    // rewritten, never shortened.
+    if (/^Authorization wording, version .+:$/.test(raw)) { inAuth = true; out.push(raw); continue }
+    if (inAuth && !AGENT_LINE.test(raw)) { out.push(raw); continue }
+    inAuth = false
     if (AGENT_LINE.test(raw.replace(/^- /, ''))) continue
+    if (/^How it can be paid\b.*:$/.test(raw)) {
+      const items: string[] = []
+      while (i + 1 < lines.length && lines[i + 1].startsWith('- ')) items.push(lines[++i])
+      out.push(paymentLine(items))
+      continue
+    }
     let line = raw.replace(CONFIRM_WITH, '').replace(CHECKOUT_HOW, ': a Stripe Checkout page in your browser')
     for (const [re, to] of PERSON_REWRITES) line = line.replace(re, to as string)
-    out.push(line)
+    // Anything still written for an agent is left out, a sentence at a time.
+    if (AGENT_WORDS.test(line)) line = sentences(line).filter((x) => !AGENT_WORDS.test(x)).join(' ')
+    out.push(namedAs(line, repo))
   }
   while (out.length && !out[out.length - 1].trim()) out.pop()
   return out.join('\n')
@@ -98,7 +187,7 @@ export function personText(text: string): string {
  * text the person agrees to is the text that was hashed. Anything this does
  * not recognise is printed as it came.
  */
-export function quoteLines(text: string): string[] {
+export function quoteLines(text: string, repo?: string): string[] {
   const out: string[] = []
   let version: string | null = null
   let inAuth = false
@@ -110,7 +199,7 @@ export function quoteLines(text: string): string[] {
     for (const [k, v] of facts) out.push(`${c.dim(k.padEnd(w))}   ${v}`)
     facts.length = 0
   }
-  for (const raw of personText(text).split('\n')) {
+  for (const raw of personText(text, repo).split('\n')) {
     const line = raw.trimEnd()
     const wording = /^Authorization wording, version (.+?):$/.exec(line)
     if (wording) { flushFacts(); version = wording[1]; inAuth = true; continue }
@@ -125,14 +214,17 @@ export function quoteLines(text: string): string[] {
       out.push(line)
       continue
     }
-    const fact = /^(Repository|Price|How it is paid|Schedule|Plan|Target|Live app|Test account|Card|Charged today|Then|Tests?): (.+)$/.exec(line)
+    const fact = /^(Repository|Price|How it is paid|Payment|Schedule|Schedule now|New schedule|Plan|Plan now|New plan|What stops|Billing|Target|Live app|Test account|Card|Charged today|Then|Tests?): (.+)$/.exec(line)
     if (fact) {
-      const value = fact[1] === 'Price' && /^nothing\. This is the account's free[ ]first[ ]scan/.test(fact[2]) ? 'Free, your first scan (no card needed)' : fact[2]
+      let value = fact[1] === 'Price' && /^nothing\. (?:This is the account's free[ ]first[ ]scan|Your first scan is free)/.test(fact[2]) ? 'Free, your first scan (no card needed)' : fact[2]
+      // One sentence reads as a value, not a sentence: "$10 (one-time scan)",
+      // not "$10 (one-time scan)." (Varsha's test, R2).
+      if (/\.$/.test(value) && !/[.!?]\s/.test(value.slice(0, -1))) value = value.slice(0, -1)
       facts.push([fact[1], value])
       continue
     }
-    const nothing = /^(.*?)\s*Nothing has been started or charged\.$/.exec(line)
-    if (nothing && nothing[1]) { flushFacts(); out.push(nothing[1], c.dim('Nothing has been started or charged.')); continue }
+    const nothing = /^(.*?)\s*(Nothing has been (?:started|changed|cancelled)(?: or charged)?(?: yet)?\.)$/.exec(line)
+    if (nothing && nothing[1]) { flushFacts(); out.push(nothing[1], c.dim(nothing[2])); continue }
     flushFacts()
     if (!line && out[out.length - 1] === '') continue
     out.push(line)
@@ -143,9 +235,9 @@ export function quoteLines(text: string): string[] {
   return out
 }
 
-export function sayText(text: string): void {
+export function sayText(text: string, repo?: string): void {
   say()
-  for (const l of quoteLines(text)) say(l ? `  ${l}` : '')
+  for (const l of quoteLines(text, repo)) say(l ? `  ${l}` : '')
   say()
 }
 
@@ -263,7 +355,9 @@ export async function followScan(key: string, scanId: string, opts: FollowOption
   const w = await watchScan(key, scanId, {
     ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
     ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}),
-    onStatus: (status) => { if (!scanFinished(status)) say(`${dot} ${status}`) },
+    // On a terminal the state changes in place on the spinner's line; a log
+    // gets one line per state.
+    onStatus: (status) => { if (!scanFinished(status) && !process.stderr.isTTY) say(`${dot} ${status}`) },
   })
   if (w.result !== 'done') {
     throw new Exit(EXIT.stoppedWaiting, `${w.result === 'skipped' ? 'Stopped watching' : 'Still running after the wait'}; the scan carries on. To look again: npx sekura@latest scan show ${scanId} --watch`, { scanId, status: w.status })
@@ -279,9 +373,9 @@ export async function followScan(key: string, scanId: string, opts: FollowOption
   }
 }
 
-export async function afterStart(key: string, o: StartOutcome, opts: FollowOptions & { what: string } ): Promise<void> {
+export async function afterStart(key: string, o: StartOutcome, opts: FollowOptions & { what: string; repository?: string }): Promise<void> {
   if (o.kind === 'started') {
-    if (o.text) sayText(o.text)
+    if (o.text) sayText(o.text, opts.repository)
     say(`${tick} ${opts.what} started.${o.scanId ? ` Scan id ${o.scanId}.` : ''}`)
     if (o.scanId) await followScan(key, o.scanId, opts)
     return
@@ -298,6 +392,13 @@ export async function afterStart(key: string, o: StartOutcome, opts: FollowOptio
   if (o.kind === 'payment-cancelled') {
     throw new Exit(EXIT.declined, 'Checkout was closed without paying, so nothing was charged and nothing was started.', { planId: o.planId })
   }
-  if (o.why === 'skipped') await offerAbandon(key, o.planId)
-  throw new Exit(exitCodeOfStart(o) as typeof EXIT.stoppedWaiting, `No payment yet. The Checkout link stays valid for 24 hours, and the scan starts as soon as it is paid: ${o.checkoutUrl}${o.planId ? `\n  To wait for it again: npx sekura@latest pay ${o.checkoutUrl} --plan ${o.planId} --no-open` : ''}`, { planId: o.planId, checkoutUrl: o.checkoutUrl })
+  if (o.why === 'skipped') {
+    // A cancelled payment is the end of it: the "stays valid for 24 hours"
+    // line that followed contradicted "the Checkout link stops working" just
+    // above it (Varsha's test, P4).
+    const abandoned = await offerAbandon(key, o.planId)
+    if (abandoned === 'abandoned') throw new Exit(EXIT.declined, '', { planId: o.planId })
+    if (abandoned === 'paid') { say(`${dot} The scan starts within a few minutes: npx sekura@latest scans`); return }
+  }
+  throw new Exit(exitCodeOfStart(o) as typeof EXIT.stoppedWaiting, `No payment yet. The Checkout link stays valid for 24 hours, and the scan starts as soon as it is paid:\n    ${o.checkoutUrl}${o.planId ? `\n  To wait for it again: npx sekura@latest pay ${o.checkoutUrl} --plan ${o.planId} --no-open` : ''}`, { planId: o.planId, checkoutUrl: o.checkoutUrl })
 }

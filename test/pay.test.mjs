@@ -73,7 +73,7 @@ test('without a key it opens the link and says it cannot wait', async () => {
   delete process.env.SEKURA_API_KEY
   said = ''
   assert.equal(await runPay(CHECKOUT, { ...quick, plan: 'plan_1' }), PAY_EXIT.notSignedIn)
-  assert.match(said, /Open this link in a browser to pay: https:\/\/checkout\.stripe\.com/)
+  assert.match(said, /Open this link in a browser to pay:\n {4}https:\/\/checkout\.stripe\.com/)
   assert.match(said, /cannot tell when the payment lands/)
 })
 
@@ -127,7 +127,7 @@ test('billing --open waits for the cards to change and shows the new list', asyn
   billingSeq = [{ cards: [visa] }, { cards: [visa] }, { cards: [visa, master] }]
   said = ''
   assert.equal(await runBilling({ open: true, browser: false, intervalMs: 5, timeout: 1 }), 0)
-  assert.match(said, /Open this link in a browser to add or change a card: https:\/\/sekura\.ai\/app\/payment-methods/)
+  assert.match(said, /Open this link in a browser to add or change a card:\n {4}https:\/\/sekura\.ai\/app\/payment-methods/)
   assert.match(said, /Your cards now:/)
   assert.match(said, /Mastercard •••• •••• •••• 5100/)
 })
@@ -167,7 +167,7 @@ test('pay --abandon cancels a pending payment, and says so when the server canno
   assert.match(said, /--abandon needs --plan <id>/)
 })
 
-test('billing lists the active plans by repository: name, plan and schedule', async () => {
+test('billing lists the monthly plans by repository: name, plan and schedule, and no one-time scan', async () => {
   billingSeq = [{ cards: [visa] }]
   plansSeq = [[
     { id: 'p1', owner: 'Srivarsha1031', name: 'DVWA', plan: 'always', tier: 'always', status: 'active', schedule: { description: 'on demand' } },
@@ -177,13 +177,14 @@ test('billing lists the active plans by repository: name, plan and schedule', as
   ]]
   said = ''
   assert.equal(await runBilling({}), 0)
-  assert.ok(said.indexOf('Visa •••• •••• •••• 4242') < said.indexOf('Active plans:'), 'the cards first')
+  assert.ok(said.indexOf('Visa •••• •••• •••• 4242') < said.indexOf('Monthly plans:'), 'the cards first')
   assert.match(said, /Srivarsha1031\/DVWA · Weekly · on demand/)
   assert.match(said, /acme\/api · More frequently · every Monday at 09:00 · cancelled, ends 20 December 2026/)
-  assert.match(said, /acme\/web · One-time scan\n/)
+  // A one-time scan is not a plan (Varsha's test, P6).
+  assert.doesNotMatch(said, /acme\/web|One-time scan/)
   assert.doesNotMatch(said, /acme\/new/, 'a plan waiting on a payment is not active')
   plansSeq = [[]]
   said = ''
   assert.equal(await runBilling({}), 0)
-  assert.match(said, /No active plans\./)
+  assert.match(said, /No monthly plans\./)
 })

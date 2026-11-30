@@ -272,7 +272,8 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
       ? want && !covered() ? `${dot} ${want} is not one Sekura can scan yet: the Sekura GitHub App needs access to it.` : `${dot} To give Sekura more repositories, change the Sekura GitHub App's access.`
       : `${dot} Sekura GitHub App not installed yet, so there is nothing to scan.`)
   if (!interactive) {
-    say(`  Install it and choose repositories at ${url}`)
+    say('  Install it and choose repositories at:')
+    say(`    ${url}`)
     if (flags.soft || covered()) return { installed: repos.length > 0, found: covered(), repositories: repos, link: url, accounts: accountsOf(list) }
     throw new Exit(EXIT.accountNotReady, `Sekura cannot scan ${want ?? 'any repository'} yet. Install the Sekura GitHub App at the link above, then run the command again.`, { installUrl: url })
   }
@@ -286,8 +287,12 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
     })
     if (!go) return { installed: repos.length > 0, found: false, repositories: repos, link: url, accounts: accountsOf(list) }
   }
+  // The install link carries a long state token: printed after "Opened" it
+  // wrapped back to the left edge and was no use to anyone (Varsha's test,
+  // F8). Opened, it is not printed; otherwise it gets a line of its own.
   const opened = openLink(url, { browser: flags.browser })
-  say(opened.opened ? `  Opened ${url}` : `  Open ${url}`)
+  if (opened.opened) say(`  Opened ${onGithub ? 'github.com' : HOST} in your browser.`)
+  else { say('  Open this link to install it:'); say(`    ${url}`) }
   const before = new Set(repos.map((r) => r.fullName.toLowerCase()))
   const r = await waitFor('Waiting for the GitHub App install… press Enter to skip', async () => {
     list = await listRepositories(s.key, { refresh: true })
