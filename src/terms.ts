@@ -1,7 +1,6 @@
-import { select } from '@inquirer/prompts'
 import { cliApi, isToolError, type Json } from './api.js'
 import { EXIT, Exit } from './exit.js'
-import { ask, dot, say, tick } from './ui.js'
+import { select, ask, dot, say, tick } from './ui.js'
 
 export type TermsDocument = { id?: string; title?: string; version?: string; effectiveDate?: string; url?: string; text?: string }
 

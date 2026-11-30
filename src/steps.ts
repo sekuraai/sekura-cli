@@ -1,4 +1,3 @@
-import { select } from '@inquirer/prompts'
 import { readKey, readToolKey, redact } from './auth.js'
 import { getAccount, getBilling, getPlans, isMissingRoute, isToolError, listRepositories, SignedOut, type Account, type Billing, type Plan, type Repositories, type Repository } from './api.js'
 import { ENDPOINT, HOST, carriesKey, link } from './catalogue.js'
@@ -10,7 +9,7 @@ import { currentGithubRepo } from './repo.js'
 import { obtainSession, type Session, type SignInFlags } from './session.js'
 import { defaultRepository, setDefaultRepository } from './state.js'
 import { termsFlow, type TermsAccept } from './terms.js'
-import { ask, cross, dot, say, tick, waitFor, type Wait } from './ui.js'
+import { select, ask, cross, dot, say, tick, waitFor, type Wait } from './ui.js'
 
 export type StepFlags = {
   interactive?: boolean

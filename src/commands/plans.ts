@@ -1,10 +1,10 @@
 import { Command } from 'commander'
-import { input, select } from '@inquirer/prompts'
+import { input } from '@inquirer/prompts'
 import { call, getPlans, tools, type Cancelled, type Json, type Plan, type Schedule } from '../api.js'
 import { EXIT, Exit } from '../exit.js'
 import { confirmQuote, requireKey, startWithPayment } from '../flow.js'
 import { monthlyName } from '../payment.js'
-import { dot, interactive, printJson, printTable, say, type Column } from '../ui.js'
+import { select, dot, interactive, printJson, printTable, say, type Column } from '../ui.js'
 import { afterStart, ready, resolveRepository, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
 
 export type PlansOptions = { json?: boolean }

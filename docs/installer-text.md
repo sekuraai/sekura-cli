@@ -1,0 +1,220 @@
+# Installer text, 0.5.4 (for editing)
+
+Everything a first-time person reads when they run
+`npx sekura@latest`, in the order they see it. Edit the wording in place; leave
+the `{placeholders}` as they are (they are filled in when it runs). Lines
+marked *(only when …)* appear only in that case. Text marked **(server)** comes
+from dev.sekura.ai, not from the installer.
+
+Colours: step headings magenta with a magenta underline, ✓ green, ⚠ yellow,
+✗ red, your answers cyan, `(dim)` lines grey.
+
+---
+
+## Opening
+
+```
+Sekura  AI red team for your code            ("AI red team for your code" dim)
+
+Sets up Sekura in your coding tools and gets your first scan ready.
+You sign in once here; your tools use the same sign-in.
+Nothing is scanned or charged until you agree.  (dim)
+
+Sekura server: {https://dev.sekura.ai/mcp} (from --endpoint or SEKURA_ENDPOINT)   (only when not production)
+```
+
+## 1. Detect tools
+
+```
+✓ {Claude Code}  connected                   (when Sekura is already set up there)
+⚠ {Cursor}  needs setup
+○ {11} other supported tools not found ({https://sekura.ai/connect/})   (dim)
+```
+
+*(only when no tool is found)*
+```
+· No supported coding tool found on this machine.
+Using one? Name it: npx sekura@latest init --tools claude. Every tool: {link}   (dim)
+You can still set up your Sekura account here.
+```
+
+## 2. Choose tools
+
+```
+? Connect {Claude Code, Cursor and Antigravity}? (every project, with skill, sign in with GitHub)
+❯ Yes
+  Choose: tools, where, skill, sign-in
+  No, change nothing
+```
+
+*(after "Choose")*
+```
+? Which tools?                               (tick list of the detected tools)
+? Where?
+  Every project (your user settings)
+  This project only ({~/projects/app})
+? Install the skill? It teaches your agent to quote every scan first. (y/n)
+? Sign in to Sekura after the review? Your tools use the same sign-in. (y/n)
+```
+
+*(after "No")* `Nothing was changed.`
+
+## 3. Review
+
+```
+· Sign in with GitHub (key kept in ~/.config/sekura/credentials.json)
+· Claude Code: add Sekura with the claude command
+· Cursor: add Sekura to ~/.cursor/mcp.json
+· Antigravity: add Sekura to ~/.gemini/config/mcp_config.json
+· Skill: ~/.claude/skills/sekura/SKILL.md
+· Skill: ~/.agents/skills/sekura/SKILL.md
+· Then: Terms, GitHub App, a repository, your first scan (quoted before it starts)
+Nothing else is changed.  (dim)
+
+? Apply? (y/n)
+```
+
+## 4. Sign in
+
+```
+Sign in to Sekura with GitHub. Your code:
+
+    {58E7-19FC}    (copied to your clipboard)
+
+Opening https://github.com/login/device in your browser. Enter the code there and approve.
+⠋ Waiting for you to approve on github.com… the code expires in {15} min; Ctrl-C to stop
+
+✓ Signed in to Sekura as {sudhir@sekura.ai} (new Sekura account); the key ({sek_live_…kM6B}) is kept in {~/.config/sekura/credentials.json}
+```
+
+*(when it fails)*
+```
+✗ {reason}
+The sign-in did not finish, so nothing was changed. Run npx sekura@latest again to retry, or npx sekura@latest init --no-login to connect your tools without a key.
+```
+
+## 5. Connect tools
+
+```
+✓ Made a separate key for your coding tools ("{name}"); your sign-in key stays in {~/.config/sekura/credentials.json}
+✓ {claude mcp add …}
+✓ {~/.cursor/mcp.json}
+✓ {~/.gemini/config/mcp_config.json}
+✓ {~/.claude/skills/sekura/SKILL.md}
+✓ https://dev.sekura.ai/mcp answers and takes your key
+```
+
+## 6. Terms
+
+**(server)** the Terms text, then each document as `· {title}: {link}`, then `Version {tos-2026-11-c+pp-2026-10-a}`.
+
+```
+? Do you accept?
+❯ I accept
+  Not now
+? Send me product updates and security research. (y/n)
+✓ Terms accepted (version {tos-2026-11-c+pp-2026-10-a})
+```
+
+*(after "Not now")* `· Terms not accepted yet. A scan cannot start before that: run npx sekura@latest terms when you are ready.`
+
+## 7. GitHub App and repository
+
+*(app not installed anywhere)*
+```
+· Sekura GitHub App not installed yet, so there is nothing to scan.
+? Install the Sekura GitHub App?
+❯ Yes, open github.com (GitHub asks which repositories)
+  Not now
+Opened {https://github.com/apps/sekura-ai-red-team-dev/installations/new}
+⠋ Waiting for the GitHub App install… press Enter to skip
+✓ The Sekura GitHub App is installed
+```
+
+*(app only on an account you collaborate on)*
+```
+· Sekura GitHub App not installed on {findsekura} yet. It reaches {one repository} through {sekura-ai}, where you collaborate.
+? Install the Sekura GitHub App on {findsekura}?
+❯ Yes, open github.com (GitHub asks which repositories)
+  No, pick from the repositories Sekura can already scan
+✓ The Sekura GitHub App is installed on {findsekura}
+```
+
+*(the list)*
+```
+· Sekura GitHub App installed on {findsekura}. Repositories it can reach:
+? Which repository should Sekura scan?
+❯ {findsekura/DVWA} (private)
+  {findsekura/empty}  (empty, nothing to scan)
+  Another repository: give Sekura access on GitHub
+  Skip for now
+```
+
+*(when the install is not finished)* `· Not there yet; you can finish the install later with npx sekura@latest repos --add`
+
+## 8. First scan
+
+```
+? See the quote for a first scan of {findsekura/DVWA}? Nothing starts and nothing is charged unless you then agree. (y/n)
+```
+
+**(server)** the quote, as the installer prints it:
+```
+Before Sekura scans {findsekura/DVWA}: read the authorization below, and agree only if it is right. Nothing has been started or charged.
+
+Repository: {findsekura/DVWA} (private)
+Price: nothing. This is the account's free first scan: no card is needed and nothing is charged.
+
+Authorization to test
+You confirm:
+a) I own this repository, or its owner has given me written permission to test it.
+b) Testing it is lawful and breaks no hosting provider's or other third party's terms.
+c) If I name a live app, I control its host, and the login I give is a test account I created for this.
+d) I accept Section 4 of the Terms of Service, including that testing can disrupt what it tests and that I indemnify Sekura, without a cap, for any breach.
+Sekura commits:
+1. We prove each finding without destroying data or leaving changes.
+2. No denial-of-service, social engineering or phishing.
+3. We test only what you name: the repository, and the live host if you name one.
+4. Signed in, we act only as your test account. Nothing is deleted, paid for or sent.
+5. At most 20 requests a second to your host.
+6. You can cancel a scan for five minutes after it is queued. After that it runs to the end.
+7. Secrets we find are reported, then discarded. Your login is used only while a scan runs.
+I confirm (a) to (d) for the repository on this page, and any live app and test account shown with it, and I am authorized to do so for its owner.
+```
+
+```
+? Do you agree, and start the scan of {findsekura/DVWA}? (y/n)
+✓ The scan of {findsekura/DVWA} started. Scan id {…}.
+· queued
+· running
+⠋ Scan {id} is running (Enter stops watching; the scan carries on)
+✓ {3} findings: {1 high, 2 medium}
+    1. [high] {title} — {file:line}
+✓ Report saved to {./sekura-report-….pdf}
+```
+
+*(when the account's first scan is free but this key cannot start it)*
+```
+Your first scan is free. Start it on the website: {https://dev.sekura.ai/app/start}
+? Open it in your browser? (y/n)
+```
+
+*(after "No")* `No scan started. When you are ready: npx sekura@latest scan {findsekura/DVWA}`
+
+## 9. Next steps
+
+```
+✓ Signed in: {Claude Code, Cursor, Antigravity}
+
+In each tool:
+· Claude Code: start a new Claude Code session, then type /sekura.
+· Cursor: restart Cursor (or reload MCP servers in Settings → MCP).
+· Antigravity: restart Antigravity (or refresh in Manage MCP servers).
+
+Scan from your coding tool (quoted first, starts only when you agree):
+· Claude Code: /sekura scan {findsekura/DVWA}    (/sekura help lists every command)
+· Cursor: ask "scan {findsekura/DVWA} with Sekura"
+Or from this terminal: npx sekura@latest scan {findsekura/DVWA}
+
+Docs and every other tool: {https://sekura.ai/connect/}   (dim)
+```

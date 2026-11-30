@@ -13,9 +13,10 @@
 
 import { createRequire } from 'node:module'
 import { COMMANDS, ENDPOINT_FLAG, ENDPOINT_VAR, endpointFromArgv, parseOrigin, unknownCommand } from './origin.js'
+import { say } from './ui.js'
 
 const fail = (message: string, code = 1): never => {
-  process.stderr.write(`\n  ${message}\n\n`)
+  say(); say(`  ${message}`); say()
   process.exit(code)
 }
 
@@ -80,7 +81,7 @@ try {
 } catch (e) {
   if ((e as Error)?.name === 'ExitPromptError') process.exit(130)
   if (e instanceof Exit) {
-    if (e.message) process.stderr.write(`\n  ${e.message}\n\n`)
+    if (e.message) { say(); say(`  ${e.message}`); say() }
     process.exit(e.code)
   }
   if (e instanceof SignedOut || e instanceof ToolError) fail(messageFor(e), exitCodeFor(e))

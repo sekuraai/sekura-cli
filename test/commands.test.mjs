@@ -187,3 +187,15 @@ test('personText speaks to the reader, not about them', async () => {
   const free = "This account's free first scan is still available: the person starts it themselves by running `npx sekura@latest` in a terminal, or at https://dev.sekura.ai/app/start. It is not started through a connected tool, and confirming here buys a one-time scan at $10 instead."
   assert.equal(personText(free), 'Your first scan is still free, at https://dev.sekura.ai/app/start. Agreeing here buys a one-time scan at $10 instead.')
 })
+
+// A wrapped line started its second half at column 0 (29 November 2026).
+test('wrapLine keeps the indent on every continuation line, under the text of a bullet', async () => {
+  const { wrapLine } = await import('../dist/ui.js')
+  const a = wrapLine('  Sets up Sekura in your coding tools and gets your first scan ready.', 40)
+  assert.ok(a.length > 1)
+  for (const l of a) { assert.ok(l.startsWith('  ') && !l.startsWith('   '), JSON.stringify(l)); assert.ok(l.length <= 40) }
+  const b = wrapLine('  · Then: Terms, GitHub App, a repository, your first scan (quoted before it starts)', 40)
+  for (const l of b.slice(1)) assert.ok(l.startsWith('    ') && !l.startsWith('     '), JSON.stringify(l))
+  assert.equal(b.join(' ').replace(/\s+/g, ' ').trim(), '· Then: Terms, GitHub App, a repository, your first scan (quoted before it starts)')
+  assert.deepEqual(wrapLine('  short', 40), ['  short'])
+})

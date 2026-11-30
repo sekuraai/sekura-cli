@@ -1,4 +1,3 @@
-import { select } from '@inquirer/prompts'
 import { randomBytes } from 'node:crypto'
 import { readKey } from './auth.js'
 import { call, getPlans, paymentRequiredOf, tools, type Json, type PaymentChoice, type PaymentOption, type Plan, type Quote, type Reply, type ScanDetail, type Started } from './api.js'
@@ -6,7 +5,7 @@ import { EXIT, Exit, SIGN_IN_HINT } from './exit.js'
 import { openLink, type Opened } from './open.js'
 import { openableLink, paymentState, type PaymentState } from './payment.js'
 import { dropQuote, findQuote, saveQuote, type CachedQuote } from './state.js'
-import { ask, dot, interactive, printJson, say, tick, waitFor } from './ui.js'
+import { select, ask, dot, interactive, printJson, say, tick, waitFor } from './ui.js'
 
 export function requireKey(): string {
   const key = readKey()

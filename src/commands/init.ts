@@ -7,7 +7,6 @@
 // is agreed (unless --yes).
 
 import { Command } from 'commander'
-import { checkbox, select } from '@inquirer/prompts'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
@@ -22,7 +21,7 @@ import { howToScan, nextSteps } from '../guide.js'
 import { currentSession, signInFresh, toolKeyFor, toolKeyName, type Session } from '../session.js'
 import { ensureRepository, ensureTerms, type TermsStep } from '../steps.js'
 import { runScan } from './scan.js'
-import { ask, banner, c, cross, dot, say, step, tick, warn, type Wait } from '../ui.js'
+import { select, checkbox, ask, banner, c, cross, dot, say, step, tick, warn, type Wait } from '../ui.js'
 
 export type InitOptions = {
   yes?: boolean
@@ -54,6 +53,14 @@ export function isProjectDir(cwd: string): boolean {
 const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 /** The one question: everything init will do, in a sentence. */
+/** The question and its details apart: the details go on a dim line above,
+ *  so the question stays short enough not to wrap. */
+export function summaryParts(o: { names: string[]; scope: Scope; skill: boolean; signIn: 'sign-in' | 'saved' | null }): { question: string; details: string } {
+  const where = o.scope === 'user' ? 'Every project' : 'This project only'
+  const sign = o.signIn === 'sign-in' ? ' · sign in with GitHub' : o.signIn === 'saved' ? ' · saved sign-in' : ''
+  return { question: `Connect ${and(o.names)}?`, details: `${where} · ${o.skill ? 'with' : 'no'} skill${sign}` }
+}
+
 export function summary(o: { names: string[]; scope: Scope; skill: boolean; signIn: 'sign-in' | 'saved' | null }): string {
   // The question first, the details after it in brackets, so it reads at a
   // glance (29 November 2026: "keep it crisp").
@@ -137,7 +144,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   const cwd = opts.cwd ?? process.cwd()
   banner({ login: opts.login })
   const note = serverNote()
-  if (note) { say(`  ${note}`); say() }
+  if (note) say(`  ${c.dim(note)}`)
 
   // 1. Detect. Every detected tool, user scope, the skill and the sign-in
   // are the defaults; a flag answers its own question.
@@ -186,8 +193,10 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     if (open.tools || open.scope || open.skill || open.login) {
       step('Choose tools')
       const names = chosen.map((id) => toolById(id)?.name ?? id)
+      const parts = summaryParts({ names, scope, skill, signIn: login ? (hasKey ? 'saved' : 'sign-in') : null })
+      say(`  ${c.dim(parts.details)}`)
       const answer = await select<'yes' | 'edit' | 'no'>({
-        message: summary({ names, scope, skill, signIn: login ? (hasKey ? 'saved' : 'sign-in') : null }),
+        message: parts.question,
         choices: [
           { name: 'Yes', value: 'yes' },
           { name: 'Choose: tools, where, skill, sign-in', value: 'edit' },

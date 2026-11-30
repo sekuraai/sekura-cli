@@ -17,9 +17,54 @@ export const c = {
   bold: paint('1', '22'),
 }
 
-export const say = (s = ''): void => { process.stderr.write(s + '\n') }
+/** Visible width: ANSI colour codes take no room on screen. */
+const visible = (s: string): number => s.replace(/\x1b\[[0-9;]*m/g, '').length
 
-export const print = (s = ''): void => { process.stdout.write(s + '\n') }
+/**
+ * A line wider than the terminal, wrapped by us so every continuation line
+ * starts at the same indent as the first line's text (Sudhir, 29 November
+ * 2026: "both lines start at the same indent"). The terminal's own wrap puts
+ * the rest of the line at column 0. A bullet line ("· ", "✓ ", "⚠ ", "✗ ",
+ * "○ ") continues under the text, not under the mark. One word longer than the
+ * room (a long URL) keeps its own line rather than being cut.
+ */
+export function wrapLine(line: string, cols: number): string[] {
+  if (visible(line) <= cols) return [line]
+  const lead = /^(\s*)/.exec(line)![1]
+  const rest = line.slice(lead.length)
+  const mark = /^(?:\x1b\[[0-9;]*m)*[·✓⚠✗○](?:\x1b\[[0-9;]*m)* /.exec(rest)
+  const indent = lead + (mark ? '  ' : '')
+  const words = rest.split(' ')
+  const out: string[] = []
+  let cur = lead
+  let started = false
+  for (const w of words) {
+    const add = started ? ` ${w}` : w
+    if (started && visible(cur + add) > cols) { out.push(cur); cur = indent + w }
+    else cur += add
+    started = true
+  }
+  out.push(cur)
+  return out
+}
+
+export const say = (s = ''): void => {
+  const cols = process.stderr.isTTY ? process.stderr.columns || 0 : 0
+  const lines = cols >= 40 ? s.split('\n').flatMap((l) => wrapLine(l, cols - 1)) : [s]
+  process.stderr.write(lines.join('\n') + '\n')
+}
+
+export const print = (s = ''): void => {
+  const cols = process.stdout.isTTY ? process.stdout.columns || 0 : 0
+  const lines = cols >= 40 ? s.split('\n').flatMap((l) => wrapLine(l, cols - 1)) : [s]
+  process.stdout.write(lines.join('\n') + '\n')
+}
+
+/** A spinner line redraws in place with \r, so it must never wrap: cut to the width. */
+const fitLine = (s: string): string => {
+  const cols = process.stderr.columns || 0
+  return cols >= 20 && s.length > cols - 1 ? `${s.slice(0, cols - 2)}…` : s
+}
 
 export const printJson = (data: unknown): void => { process.stdout.write(JSON.stringify(data, null, 2) + '\n') }
 
@@ -79,7 +124,7 @@ const FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 export function spinner(message: string): () => void {
   if (!process.stderr.isTTY) { say(`  ${message}`); return () => {} }
   let f = 0
-  const draw = () => { process.stderr.write(`\r  ${FRAMES[f++ % FRAMES.length]} ${message}`) }
+  const draw = () => { process.stderr.write(`\r${fitLine(`  ${FRAMES[f++ % FRAMES.length]} ${message}`)}`) }
   draw()
   const timer = setInterval(draw, 120)
   let stopped = false
@@ -107,7 +152,7 @@ export async function waitFor(message: string, check: () => Promise<boolean>, op
   const onData = (b: Buffer) => { if (/[\r\n]/.test(String(b))) { skipped = true; wake() } }
   if (enter) { process.stdin.on('data', onData); process.stdin.resume() }
   let f = 0
-  const draw = () => { process.stderr.write(`\r  ${FRAMES[f++ % FRAMES.length]} ${message}`) }
+  const draw = () => { process.stderr.write(`\r${fitLine(`  ${FRAMES[f++ % FRAMES.length]} ${message}`)}`) }
   const spin = tty ? setInterval(draw, 120) : null
   if (tty) draw(); else say(`  ${message}`)
   const pause = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r() } })
@@ -135,10 +180,25 @@ export async function waitFor(message: string, check: () => Promise<boolean>, op
  * A question that fits is asked as it is; a longer one is printed above,
  * wrapped by us, and the prompt itself is the short form.
  */
+// ── questions ───────────────────────────────────────────────────────────────
+// Every question sits at the same two-space indent as the lines around it
+// (29 November 2026: "clean and well polished"); the library put its "?" and
+// "✔" at column 0. select and checkbox are re-exported with that theme, so a
+// file asks through ui.js and never imports the library's own.
+import { checkbox as inqCheckbox, select as inqSelect } from '@inquirer/prompts'
+
+const PROMPT_THEME = { prefix: { idle: `  ${c.accent('?')}`, done: `  ${c.ok('✓')}` } }
+
+export const select = <T,>(config: Parameters<typeof inqSelect<T>>[0]): Promise<T> =>
+  inqSelect<T>({ ...config, theme: { ...PROMPT_THEME, ...(config.theme ?? {}) } })
+
+export const checkbox = <T,>(config: Parameters<typeof inqCheckbox<T>>[0]): Promise<T[]> =>
+  inqCheckbox<T>({ ...config, theme: { ...PROMPT_THEME, ...(config.theme ?? {}) } })
+
 /** "(y/n)" in lower case, both letters (Sudhir, 29 November 2026: "keep both
  *  small case"). The library writes the default in capitals, "(Y/n)"; Enter
  *  still takes the default. Dim, as the library draws it. */
-const YES_NO = { style: { defaultAnswer: (text: string) => `\x1b[2m(${text.toLowerCase()})\x1b[22m` } }
+const YES_NO = { ...PROMPT_THEME, style: { defaultAnswer: (text: string) => `\x1b[2m(${text.toLowerCase()})\x1b[22m` } }
 
 export async function ask(message: string, opts: { default: boolean; short: string }): Promise<boolean> {
   const { confirm } = await import('@inquirer/prompts')
