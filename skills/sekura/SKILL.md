@@ -1,7 +1,7 @@
 ---
 name: sekura
 description: Use when the user wants a GitHub repository scanned for vulnerabilities, wants to read scan findings or a report, or wants to put a repository on a monthly plan. Covers the sekura MCP tools and the rule that every scan and plan is quoted first and started only after the user agrees.
-argument-hint: "[help | repos | scan <owner/repo> | scans | scan-status <scan> | findings <scan> | report <scan> | cancel <scan|owner/repo> | monthly <owner/repo> | schedule <owner/repo> | plans | billing]"
+argument-hint: "[help | repos | scan <owner/repo> | scans | scan-status <scan> | findings <scan> | report <scan> | cancel <scan|owner/repo> | monthly <owner/repo> | change <owner/repo> | schedule <owner/repo> | plans | billing]"
 ---
 
 # Sekura
@@ -45,6 +45,12 @@ the first word:
     a day.
   - On demand: `onDemand` true, keeping the plan's own `kind`, with `minute` and
     `tz`. Nothing runs until the user asks; `quoteRunNow` then `runNow` starts each scan.
+- `change <owner/repo>`: move the repository to the other monthly plan, up to More
+  frequently (`tier` `pro`) or down to Weekly (`tier` `always`). Ask which plan if it
+  is not clear, and ask the schedule on the new plan (the two plans run on different
+  schedules), then `quotePlanChange` and the two-step rule (`changePlan`). Say the
+  money as the quote does: an upgrade charges the difference for the rest of the
+  month now; a downgrade charges nothing until the renewal.
 - `schedule <owner/repo>`: `quoteSchedule` for that repository with the schedule
   the user gives (ask for one if they gave none), then the two-step rule.
 - `plans`: `getPlans`. `billing`: `getBilling`.
@@ -65,6 +71,7 @@ Sekura: AI red team scans for your GitHub repositories
   /sekura cancel <scan>           what cancelling a scan means; cancels only after you agree
   /sekura cancel <owner/repo>     the same for a repository's monthly plan
   /sekura monthly <owner/repo>    quote a monthly plan: Weekly or More frequently
+  /sekura change <owner/repo>     move a monthly plan up or down (Weekly, More frequently)
   /sekura schedule <owner/repo>   change when a monthly plan runs
   /sekura plans                   repositories on a monthly plan
   /sekura billing                 what is being billed
@@ -99,6 +106,7 @@ Quote, then confirm. The quote changes nothing and charges nothing:
 - `quoteScan` → `startScan`: a one-time scan of one repository.
 - `quoteAlways` → `startAlways`: a monthly plan (Weekly or More frequently) for one repository.
 - `quoteSchedule` → `updateSchedule`: change when a repository on a monthly plan is scanned. It charges nothing.
+- `quotePlanChange` → `changePlan`: move a repository between Weekly and More frequently. Moving up charges the difference for the rest of the month now; moving down charges nothing until the renewal.
 - `quoteRunNow` → `runNow`: run a monthly plan's next scan now: brought forward on a schedule, started on demand. It is one of the plan's own runs, so there is no charge. Over the plan's limit it is refused with the first day a scan may start; tell the user that day.
 
 Preview, then act. The preview cancels nothing:

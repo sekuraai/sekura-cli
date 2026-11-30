@@ -16,14 +16,14 @@ const README = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
 // A tool name is a camelCase word starting with one of the server's verbs;
 // none of the argument names (disclosureVersion, amountCents, savedCard,
 // confirmArguments, scanId, planId) does.
-const NAMED = /\b(?:get|list|quote|start|preview|cancel|update|run)[A-Z][A-Za-z]*\b/g
+const NAMED = /\b(?:get|list|quote|start|preview|cancel|update|change|run)[A-Z][A-Za-z]*\b/g
 
-test('there are twenty tools, each listed once', () => {
-  assert.equal(TOOL_NAMES.length, 20)
-  assert.equal(new Set(TOOL_NAMES).size, 20)
+test('there are twenty-two tools, each listed once', () => {
+  assert.equal(TOOL_NAMES.length, 22)
+  assert.equal(new Set(TOOL_NAMES).size, 22)
 })
 
-test('every tool the skill names is one the server has, and it names all twenty', () => {
+test('every tool the skill names is one the server has, and it names all twenty-two', () => {
   const named = new Set(SKILL.match(NAMED).filter((n) => n !== 'quoteId'))
   const unknown = [...named].filter((n) => !TOOL_NAMES.includes(n))
   const missing = TOOL_NAMES.filter((n) => !named.has(n))

@@ -202,6 +202,53 @@ export async function runPlanSchedule(repo: string | undefined, opts: PlanSchedu
   })
 }
 
+export type PlanChangeOptions = QuoteOptions & ScheduleFlags & { to?: string; cwd?: string }
+
+/**
+ * Move a repository between Weekly and More frequently (Sudhir, 29 November
+ * 2026: "add plan changes to cli and coding tool"). Quoted first like every
+ * change that can charge: an upgrade charges the difference for the rest of
+ * the month now, a downgrade nothing until the renewal. The two plans run on
+ * different schedules, so the new plan's schedule is asked for (or taken from
+ * --weekday/--every/--on-demand) with the change.
+ */
+export async function runPlanChange(repo: string | undefined, opts: PlanChangeOptions = {}): Promise<void> {
+  const key = requireKey()
+  const repository = resolveRepository(repo, opts.cwd)
+  const command = `npx sekura@latest plan change ${repository}`
+  await ready(async () => {
+    let args: Json = { repository }
+    let toName = 'the other plan'
+    if (!opts.confirm) {
+      const plan = await planFor(key, repository)
+      if (!plan || !monthlyName(plan)) throw new Exit(EXIT.error, `${repository} has no monthly plan to change. To start one: npx sekura@latest plan start ${repository}`)
+      const now = tierOf(plan.tier === 'pro' ? 'pro' : 'always')
+      const to = opts.to ? tierOf(opts.to) : now === 'pro' ? 'always' : 'pro'
+      if (to === now) throw new Exit(EXIT.error, `${repository} is already on ${monthlyName(plan)}. To change when it scans: npx sekura@latest plan schedule ${repository}`)
+      toName = to === 'pro' ? 'More frequently' : 'Weekly'
+      if (!flagged(opts) && interactive()) say(`  ${toName} scans ${to === 'pro' ? 'every one to three days' : 'once a week'}. Choose its schedule:`)
+      args = { repository, tier: to, schedule: await scheduleFor(to, opts, command) }
+    }
+    const agreed = await confirmQuote({
+      op: 'quotePlanChange',
+      args,
+      fetch: () => tools.quotePlanChange(key, args as { repository: string; tier: string; schedule?: Schedule }),
+      flags: opts,
+      command,
+      question: `Move ${repository} to ${toName}?`,
+      sayQuote: sayText,
+    })
+    if (agreed.kind === 'quoted') return
+    const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
+    if (outcome.kind === 'started') {
+      if (opts.json) printJson(outcome.data)
+      else sayText(outcome.text)
+      return
+    }
+    await afterStart(key, outcome, { what: `The plan change for ${repository}`, watch: false, json: opts.json })
+  })
+}
+
 export type PlanRunOptions = QuoteOptions & FollowFlags & { cwd?: string }
 
 export async function runPlanRun(repo: string | undefined, opts: PlanRunOptions = {}): Promise<void> {
@@ -260,6 +307,12 @@ const schedule = withScheduleOptions(withQuoteOptions(new Command('schedule')
   .argument('[repo]', REPO_ARG)))
   .action(async (repo: string | undefined, opts: PlanScheduleOptions) => { await runPlanSchedule(repo, opts) })
 
+const change = withScheduleOptions(withQuoteOptions(new Command('change')
+  .description('Move a repository to the other monthly plan, up to More frequently or down to Weekly: shows the change and what it costs, asks, then applies it.')
+  .argument('[repo]', REPO_ARG)
+  .option('--to <plan>', 'weekly (Weekly) or frequent (More frequently); the default is the plan it is not on')))
+  .action(async (repo: string | undefined, opts: PlanChangeOptions) => { await runPlanChange(repo, opts) })
+
 const run = withFollowOptions(withQuoteOptions(new Command('run')
   .description('Start a monthly plan\'s scan now, within the plan\'s run limit: shows what it does, asks, then starts.')
   .argument('[repo]', REPO_ARG)))
@@ -271,8 +324,9 @@ const cancel = withQuoteOptions(new Command('cancel')
   .action(async (repo: string | undefined, opts: PlanCancelOptions) => { await runPlanCancel(repo, opts) })
 
 export const planCommand = new Command('plan')
-  .description('Start, schedule, run or cancel a monthly plan for a repository. sekura plans lists them.')
+  .description('Start, change, schedule, run or cancel a monthly plan for a repository. sekura plans lists them.')
   .addCommand(start)
+  .addCommand(change)
   .addCommand(schedule)
   .addCommand(run)
   .addCommand(cancel)

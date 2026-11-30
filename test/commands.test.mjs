@@ -227,3 +227,17 @@ test('a stale-wording refusal reads as a next step for the person', async () => 
   const said = 'The authorization wording has changed since it was shown: the current version is single-scan-2026-11-a. Nothing was started. Call quoteScan again to get the current text, show it to the person, and confirm with startScan and disclosureVersion "single-scan-2026-11-a" only once they agree. https://dev.sekura.ai/app'
   assert.equal(personText(said), 'The authorization wording changed since you saw it. Nothing was started. Run the same command again to see the current wording.')
 })
+
+// Plan changes from the CLI (29 November 2026): "plan change" exists, quotes
+// through quotePlanChange, and the skill teaches /sekura change.
+test('plan change quotes a move between the monthly plans, and the skill names it', async () => {
+  const { planCommand } = await import('../dist/commands/plans.js')
+  const change = planCommand.commands.find((c) => c.name() === 'change')
+  assert.ok(change, 'sekura plan change exists')
+  assert.ok(change.options.some((o) => o.long === '--to'))
+  const src = readFileSync(new URL('../dist/commands/plans.js', import.meta.url), 'utf8')
+  assert.match(src, /op: 'quotePlanChange'/)
+  const skill = readFileSync(new URL('../skills/sekura/SKILL.md', import.meta.url), 'utf8')
+  assert.match(skill, /`change <owner\/repo>`: move the repository to the other monthly plan/)
+  assert.match(skill, /\/sekura change <owner\/repo>/)
+})
