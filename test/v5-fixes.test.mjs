@@ -20,7 +20,7 @@ test('the promotion-code line follows the quote table instead of splitting it', 
     '',
     'Repository: o/r',
     'Price: $10 (one-time scan).',
-    'Free with the code FREESCAN10: this is the account\'s first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.',
+    'Free with the code NPMSCAN: this is the account\'s first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.',
     'Payment: a Stripe Checkout page',
   ].join('\n')
   const out = quoteLines(text).map(plain)

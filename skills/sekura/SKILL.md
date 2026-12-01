@@ -25,7 +25,7 @@ the first word:
   anything the account still needs (see Setup, below), and the repositories
   Sekura can scan, then end with "Type `/sekura help` for commands."
 - `repos`: `listRepositories`.
-- `scan <owner/repo>`: `quoteScan` for that repository, then the two-step rule below. Only the account's first scan (free with the code FREESCAN10) or a scan Sekura owes is quoted; any other answers `once_not_sold`: offer Weekly or More frequently and quote with `quoteAlways`.
+- `scan <owner/repo>`: `quoteScan` for that repository, then the two-step rule below. Only the account's first scan (free with the code NPMSCAN) or a scan Sekura owes is quoted; any other answers `once_not_sold`: offer Weekly or More frequently and quote with `quoteAlways`.
 - `scans`: `listScans`.
 - `scan-status <scan>`: `getScan`. `findings <scan>`: `getScanFindings`.
 - `report <scan>`: `getReportLink`.
@@ -211,7 +211,7 @@ the GitHub App), 6 that agreement is needed, 7 that a payment needs a browser.
 
 ## What to tell the user
 
-- After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan. A new account's first scan is quoted with `quoteScan` like any scan: $10 on a Stripe Checkout page, free with the code FREESCAN10, which the user types there themselves. Say so in the quote, and after their yes give them the Checkout link; never offer a saved card for it.
+- After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan. A new account's first scan is quoted with `quoteScan` like any scan: $10 on a Stripe Checkout page, free with the code NPMSCAN, which the user types there themselves. Say so in the quote, and after their yes give them the Checkout link; never offer a saved card for it.
 - The plans a user can buy here: a monthly plan for
   one repository, Weekly ($10 a month per repository) or More frequently ($25 a
   month per repository). The quote's price is the one that counts. There is no

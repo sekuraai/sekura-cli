@@ -19,7 +19,7 @@ const stateOf = (p: Plan): string =>
 
 const COLUMNS: Column<Plan>[] = [
   { header: 'REPOSITORY', value: (p) => (p.owner && p.name ? `${p.owner}/${p.name}` : p.id) },
-  // The first scan made free by FREESCAN10 is named for what it was, as the
+  // The first scan made free by NPMSCAN is named for what it was, as the
   // dashboard does (30 November 2026); never worded as an offer.
   { header: 'PLAN', value: (p) => monthlyName(p) ?? (p.billing === 'free' ? 'First scan (free)' : 'One-time scan') },
   { header: 'SCHEDULE', value: (p) => (monthlyName(p) ? p.schedule?.description ?? '' : '') },

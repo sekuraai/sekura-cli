@@ -52,8 +52,8 @@ test('startScan is told to carry the disclosureVersion and amountCents the quote
 test('the first scan is quoted like any scan and paid on Checkout with the code, and after it only monthly plans are sold', () => {
   // Sudhir, 30 November 2026: "we changed the pricing to be subscription after the first scan".
   assert.ok(SKILL.includes('After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan.'))
-  // Sudhir, 30 November 2026: the first scan can be started from the coding tool too; the person types FREESCAN10 on Stripe's page.
-  assert.ok(SKILL.includes('A new account\'s first scan is quoted with `quoteScan` like any scan: $10 on a Stripe Checkout page, free with the code FREESCAN10, which the user types there themselves.'))
+  // Sudhir, 30 November 2026: the first scan can be started from the coding tool too; the person types NPMSCAN on Stripe's page.
+  assert.ok(SKILL.includes('A new account\'s first scan is quoted with `quoteScan` like any scan: $10 on a Stripe Checkout page, free with the code NPMSCAN, which the user types there themselves.'))
   assert.match(SKILL, /never offer a saved card for it/)
   assert.doesNotMatch(SKILL, /a one-time scan \(\$10\)/, 'no paid one-time scan is offered')
   const rest = SKILL
