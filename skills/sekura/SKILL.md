@@ -211,7 +211,7 @@ the GitHub App), 6 that agreement is needed, 7 that a payment needs a browser.
 
 ## What to tell the user
 
-- After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan. A new account's first scan is started by the user themselves, in a terminal, with `npx sekura@latest`, and is free with the code FREESCAN10 on Stripe's page: say so when the user asks about it, and let them run it.
+- After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan. A new account's first scan is quoted with `quoteScan` like any scan: $10 on a Stripe Checkout page, free with the code FREESCAN10, which the user types there themselves. Say so in the quote, and after their yes give them the Checkout link; never offer a saved card for it.
 - The plans a user can buy here: a monthly plan for
   one repository, Weekly ($10 a month per repository) or More frequently ($25 a
   month per repository). The quote's price is the one that counts. There is no
