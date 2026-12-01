@@ -36,8 +36,19 @@ export type PaymentState =
   | { kind: 'started'; scanId: string; scanStatus: string }
   | { kind: 'cancelled' }
 
-const newScanOf = (start: Plan | undefined, now: Plan) =>
-  now.lastScan && now.lastScan.id !== start?.lastScan?.id ? now.lastScan : null
+const IN_FLIGHT = new Set(['pending_authorization', 'queued', 'running'])
+/** The scan this payment started. A new scan since the wait began; or, when
+ *  the payment had already landed before the wait began (`pay --plan` run
+ *  after paying, the "To wait for it again" command), the scan in flight on
+ *  it. That case read "The scan starts within a few minutes" while the scan
+ *  was already running (Claude's run of the customer flow, 1 December 2026:
+ *  queued 09:32:17, claimed 09:32:35, the CLI said "within a few minutes"
+ *  at 09:32:36). */
+const newScanOf = (start: Plan | undefined, now: Plan) => {
+  if (!now.lastScan) return null
+  if (now.lastScan.id !== start?.lastScan?.id) return now.lastScan
+  return start?.status === 'active' && IN_FLIGHT.has(now.lastScan.status) ? now.lastScan : null
+}
 
 export function paymentState(start: Plan | undefined, now: Plan | undefined): PaymentState {
   if (!now) return start ? { kind: 'cancelled' } : { kind: 'waiting' }

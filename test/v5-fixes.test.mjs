@@ -110,3 +110,13 @@ test('pay --plan <id> alone is accepted, and "pay" with neither asks for the pla
     assert.doesNotMatch(plain(lines.join('')), /Checkout link Sekura answered|Not a Stripe Checkout/)
   } finally { process.stderr.write = orig; console.log = origLog }
 })
+
+test('pay --plan run after the payment landed reports the scan already running, not "within a few minutes"', async () => {
+  const { paymentState } = await import('../dist/payment.js')
+  const scan = { id: 'sc_1', status: 'running' }
+  const before = { id: 'p_1', status: 'active', plan: 'once', lastScan: scan }
+  assert.equal(paymentState(before, { ...before }).kind, 'started')
+  assert.equal(paymentState(before, { ...before, lastScan: { id: 'sc_1', status: 'done' } }).kind, 'paid', 'a finished scan is not this payment\'s')
+  const pending = { id: 'p_1', status: 'pending', plan: 'once', lastScan: null }
+  assert.equal(paymentState(pending, { ...pending, status: 'active', lastScan: scan }).kind, 'started')
+})
