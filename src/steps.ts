@@ -188,6 +188,10 @@ async function refreshAccount(s: Session): Promise<Account | null> {
   return s.account
 }
 
+/** What a person who has not accepted the Terms reads: the one step left
+ *  and how to take it, not a fault. */
+export const TERMS_LATER = 'One step before your first scan: accept the Terms. When you are ready, run npx sekura@latest terms.'
+
 export type TermsStep = 'current' | 'accepted' | 'declined' | 'needed'
 
 export async function ensureTerms(s: Session, flags: StepFlags & { accept?: TermsAccept; marketing?: boolean } = {}): Promise<TermsStep> {
@@ -198,7 +202,7 @@ export async function ensureTerms(s: Session, flags: StepFlags & { accept?: Term
     const outcome = await termsFlow(s.key, { interactive, accept: flags.accept, marketing: flags.marketing })
     if (outcome === 'accepted') await refreshAccount(s)
     if (outcome === 'declined') {
-      if (flags.soft) { say(`${dot} Terms not accepted yet. A scan cannot start before that: run npx sekura@latest terms when you are ready.`); return 'declined' }
+      if (flags.soft) { say(`${dot} ${TERMS_LATER}`); return 'declined' }
       throw new Exit(EXIT.declined, 'Terms not accepted; nothing was started. Run npx sekura@latest terms when you are ready.')
     }
     return outcome
@@ -297,14 +301,21 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   const r = await waitFor('Waiting for the GitHub App install… press Enter to skip', async () => {
     list = await listRepositories(s.key, { refresh: true })
     repos = repositoriesOf(list)
-    if (want) return repos.some((x) => same(x.fullName, want))
+    if (want && repos.some((x) => same(x.fullName, want))) return true
     if (ownMissing) return accountsOf(list).some((a) => same(a, own!))
-    return flags.add && before.size ? repos.some((x) => !before.has(x.fullName.toLowerCase())) : repos.length > 0
+    // A first install is done when it lands, whatever was picked on GitHub.
+    // Waiting only for this folder's repository kept the terminal at "press
+    // Enter to skip" after the person had installed the App on another
+    // account without it (Tikka, 1 December 2026).
+    if (!before.size) return repos.length > 0
+    return repos.some((x) => !before.has(x.fullName.toLowerCase()))
   }, flags.wait)
   const found = r === 'done'
+  const hasWant = !!want && repos.some((x) => same(x.fullName, want))
   say(found
-    ? `${tick} ${want ? `Sekura can scan ${want}` : ownMissing ? `The Sekura GitHub App is installed on ${own}` : before.size ? 'Sekura can scan more repositories now' : 'The Sekura GitHub App is installed'}`
+    ? `${tick} ${hasWant ? `Sekura can scan ${want}` : ownMissing ? `The Sekura GitHub App is installed on ${own}` : before.size ? 'Sekura can scan more repositories now' : 'The Sekura GitHub App is installed'}`
     : `${dot} Not there yet; you can finish the install later with npx sekura@latest repos --add`)
+  if (found && want && !hasWant) say(`  ${want} was not among the repositories you chose; pick one below, or add it later with npx sekura@latest repos --add`)
   return { installed: repos.length > 0, found, repositories: repos, link: url, accounts: accountsOf(list) }
 }
 

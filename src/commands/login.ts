@@ -12,7 +12,7 @@ import { credentialsPath, forgetKey, hostOf, readSavedKey, savedCredentials } fr
 import { EXIT, Exit } from '../exit.js'
 import { howToScan, toolLogin } from '../guide.js'
 import { revokeSessionKey, toolKeyFor, toolKeyName } from '../session.js'
-import { ensureSignedIn } from '../steps.js'
+import { ensureSignedIn, ensureTerms, TERMS_LATER } from '../steps.js'
 import { defaultRepository } from '../state.js'
 import type { Wait } from '../ui.js'
 import { cross, dot, say, tick } from '../ui.js'
@@ -67,7 +67,15 @@ export async function runLogin(opts: LoginOptions): Promise<number> {
   if (!names.length) say(`${dot} No tool on this machine has Sekura yet: run npx sekura@latest init.`)
 
   const a = session.account
-  if (a?.termsAccepted === false || a?.termsUpdated === true) { say(); say(`${dot} Terms not accepted yet. A scan cannot start before that: npx sekura@latest terms`) }
+  // Asked here, not reported as a fault with a command to go and run (Sudhir,
+  // 1 December 2026, on Tikka's run: "Terms not accepted yet. A scan cannot
+  // start before that" read as an error and was "not polished"). A person
+  // who says Not now hears what it is for, and how to come back to it.
+  if (a?.termsAccepted === false || a?.termsUpdated === true) {
+    say()
+    if (interactive) await ensureTerms(session, { interactive, soft: true })
+    else say(`${dot} ${TERMS_LATER}`)
+  }
   if (names.length) { say(); howToScan(names, defaultRepository(), a) }
   say()
   return failed
