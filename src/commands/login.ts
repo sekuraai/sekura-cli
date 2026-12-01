@@ -106,7 +106,7 @@ export async function runLogout(): Promise<void> {
   }
   say(forgetKey() ? `${tick} Removed it from ${credentialsPath()}` : `${dot} No saved key at ${credentialsPath()}`)
   say(saved.kind === 'cli'
-    ? `  Your coding tools keep their own key, which stays recorded here so that npx sekura@latest uninstall can revoke it. To end it now: ${KEYS_PAGE}.`
+    ? `  The key your coding tools use was made from this sign-in, so Sekura ends it too. Run npx sekura@latest to sign in again and give them a new one.`
     : `  Tools that were given the key keep it until you run npx sekura@latest uninstall. To end it everywhere: ${KEYS_PAGE}.`)
   say()
 }

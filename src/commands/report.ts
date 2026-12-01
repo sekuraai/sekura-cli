@@ -1,6 +1,7 @@
 import { Command } from 'commander'
 import { requireKey } from '../flow.js'
-import { openLink } from '../open.js'
+import { pathToFileURL } from 'node:url'
+import { NOT_OPENED, SEKURA_HOSTS, openLink, openTrusted } from '../open.js'
 import { dot, printJson, say, tick } from '../ui.js'
 import { fetchReport, ready, saySaved } from './shared.js'
 
@@ -12,12 +13,13 @@ export async function runReport(scanId: string, opts: ReportOptions = {}): Promi
   if (opts.json) printJson(saved)
   else saySaved(saved)
   if (saved.kind === 'saved') {
-    if (opts.open && openLink(`file://${saved.path}`, { browser: opts.browser }).opened && !opts.json) say(`${tick} Opened it in your browser.`)
+    if (opts.open && openLink(pathToFileURL(saved.path).href, { browser: opts.browser }).opened && !opts.json) say(`${tick} Opened it in your browser.`)
     return
   }
   if (opts.json) return
-  const opened = openLink(saved.link, { browser: opts.browser })
+  const opened = openTrusted(saved.link, SEKURA_HOSTS, { browser: opts.browser })
   if (opened.opened) say(`${tick} Opened it in your browser.`)
+  else if (opened.why === 'untrusted') say(`${dot} ${NOT_OPENED} ${saved.link}`)
   if (saved.expiresAt) say(`${dot} The report is kept until ${saved.expiresAt}.`)
 }
 

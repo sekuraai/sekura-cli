@@ -1,5 +1,6 @@
 import { Command } from 'commander'
-import { openBrowser, readKey } from '../auth.js'
+import { readKey } from '../auth.js'
+import { openLink } from '../open.js'
 import { cliApi, getBilling, getPlans, isMissingRoute, isToolError, SignedOut, type Billing } from '../api.js'
 import { cardLines, cardsFingerprint, openableLink, paymentMethodsLink, planLines } from '../payment.js'
 import { cross, dot, printJson, say, tick, waitFor } from '../ui.js'
@@ -74,7 +75,7 @@ export async function runBilling(opts: BillingOptions = {}): Promise<number> {
     return 1
   }
   const link = page.link
-  const opened = opts.browser === false ? false : openBrowser(link)
+  const opened = openLink(link, { browser: opts.browser }).opened
   const where = page.what === 'card' ? 'Stripe\'s page for saving a card' : page.what === 'portal' ? 'your cards on Stripe' : 'your payment methods'
   if (opened) say(`${tick} Opened ${where} in the browser.`)
   else { say(`${dot} Open this link in a browser to add or change a card:`); say(`    ${link}`) }

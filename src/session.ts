@@ -5,7 +5,7 @@ import {
 import { cliApi, getAccount, isMissingRoute, isToolError, SignedOut, type Account } from './api.js'
 import { ENDPOINT, HOST } from './catalogue.js'
 import { DEVICE_GRANT, TokenRouteMissing, form, pollForToken, type Poll } from './device.js'
-import { reach, refusal } from './errors.js'
+import { reach, refusal, timed } from './errors.js'
 import { signInHere as legacySignInHere } from './guide.js'
 import { copyToClipboard, openLink, type Opened } from './open.js'
 import { cross, dot, say, spinner, tick } from './ui.js'
@@ -45,7 +45,7 @@ export async function pollGithubSignIn(code: GithubCode, opts: Poll = {}): Promi
   let data: Record<string, unknown>
   try {
     data = await pollForToken(
-      () => fetch(`${ISSUER}/oauth/github/token`, form({ grant_type: DEVICE_GRANT, device_code: code.device_code, resource: ENDPOINT })),
+      () => fetch(`${ISSUER}/oauth/github/token`, timed(form({ grant_type: DEVICE_GRANT, device_code: code.device_code, resource: ENDPOINT }))),
       code,
       { ...opts, routeMayBeMissing: true, denied: 'the sign-in was cancelled on github.com' },
     )

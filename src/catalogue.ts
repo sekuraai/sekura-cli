@@ -12,7 +12,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir, platform } from 'node:os'
-import { join, delimiter } from 'node:path'
+import { join, delimiter, isAbsolute } from 'node:path'
 import { setCommandOrigin } from './ui.js'
 
 /** The home directory, overridable for tests. */
@@ -112,12 +112,19 @@ export function devinFile(h: string, name: string): string {
 
 /** True when `bin` is an executable on PATH. */
 export function onPath(bin: string): boolean {
+  return pathOf(bin) !== null
+}
+
+export function pathOf(bin: string): string | null {
   const exts = platform() === 'win32' ? ['.exe', '.cmd', '.bat', ''] : ['']
-  for (const dir of (process.env.PATH || '').split(delimiter)) {
-    if (!dir) continue
-    for (const ext of exts) if (existsSync(join(dir, bin + ext))) return true
+  const dirs = isAbsolute(bin) || /[\\/]/.test(bin) ? [''] : (process.env.PATH || '').split(delimiter).filter(Boolean)
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = dir ? join(dir, bin + ext) : bin + ext
+      if (existsSync(candidate)) return candidate
+    }
   }
-  return false
+  return null
 }
 
 /** How Sekura is written for one tool and one scope. Listed in order of

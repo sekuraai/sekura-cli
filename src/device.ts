@@ -12,7 +12,7 @@
 // user_code is meant for eyes.
 
 import { ENDPOINT, HOST } from './catalogue.js'
-import { reach, refusal } from './errors.js'
+import { reach, refusal, timed } from './errors.js'
 
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
@@ -111,7 +111,7 @@ export async function pollForToken(request: () => Promise<Response>, code: { exp
  */
 export async function pollDeviceToken(clientId: string, code: DeviceCode, opts: Poll = {}): Promise<string> {
   const data = await pollForToken(
-    () => fetch(`${ISSUER}/oauth/token`, form({ grant_type: DEVICE_GRANT, device_code: code.device_code, client_id: clientId, resource: ENDPOINT })),
+    () => fetch(`${ISSUER}/oauth/token`, timed(form({ grant_type: DEVICE_GRANT, device_code: code.device_code, client_id: clientId, resource: ENDPOINT }))),
     code, opts)
   return String(data.access_token)
 }

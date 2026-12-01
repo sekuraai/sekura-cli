@@ -115,7 +115,7 @@ I agree to the Sekura Terms of Service and have read the Privacy Policy. Accepte
 
 Terms of Service   {https://dev.sekura.ai/terms/}     (link dim)
 Privacy Policy     {https://dev.sekura.ai/privacy/}
-Version {tos-2026-11-c+pp-2026-10-a}                  (dim)
+Version {tos-2026-11-g+pp-2026-10-a}                  (dim)
 ```
 
 ```
@@ -123,10 +123,10 @@ Version {tos-2026-11-c+pp-2026-10-a}                  (dim)
 ❯ I accept
   Not now
 ? Send me product updates and security research? (y/n)
-✓ Terms accepted (version {tos-2026-11-c+pp-2026-10-a})
+✓ Terms accepted (version {tos-2026-11-g+pp-2026-10-a})
 ```
 
-*(Terms already accepted)* `✓ Terms already accepted (version {tos-2026-11-c+pp-2026-10-a})`
+*(Terms already accepted)* `✓ Terms already accepted (version {tos-2026-11-g+pp-2026-10-a})`
 
 *(after "Not now")* `· Terms not accepted yet. A scan cannot start before that: run npx sekura@latest terms when you are ready.`
 
@@ -261,6 +261,7 @@ The plan-change quote opens `Sekura would move {o/r} to {More frequently}. Here 
 
 ```
 ✓ Opened Stripe Checkout in your browser.
+· Enter the code {NPMSCAN} on the Stripe page: the {$10} becomes {$0}.   (first scan only; the code and the amounts are the server's)
 ⠋ Complete the payment in your browser; this continues by itself (Enter stops waiting)
 ✓ Payment received. The scan of {o/r} started: scan id {…} (queued).
 ```

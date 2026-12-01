@@ -1,17 +1,30 @@
 import { ENDPOINT } from './catalogue.js'
 import type { Billing, Plan, SavedCard } from './api.js'
+import { trustedLink } from './open.js'
 
 export const SEKURA_ORIGIN = new URL(ENDPOINT).origin
 
 const OPENABLE_HOSTS = new Set(['checkout.stripe.com', 'billing.stripe.com', new URL(ENDPOINT).host])
 
-export function openableLink(raw: string): URL | null {
-  let url: URL
-  try { url = new URL(raw) } catch { return null }
-  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost'
-  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) return null
-  return OPENABLE_HOSTS.has(url.host) ? url : null
+export const openableLink = (raw: string): URL | null => trustedLink(raw, OPENABLE_HOSTS)
+
+export type CheckoutCode = { code: string; saving: string | null }
+
+const CODE_SHAPE = /^[A-Z0-9]{3,24}$/
+const CODE_IN_TEXT = /\benter the code ([A-Z0-9]{3,24})(?![A-Za-z0-9])/
+const SAVING_IN_TEXT = /\bthe (\$\d+(?:\.\d{2})?) becomes (\$\d+(?:\.\d{2})?)(?![\d.]*\d)/
+
+export function checkoutCodeOf(data: Record<string, unknown>, text: string): CheckoutCode | null {
+  const named = CODE_IN_TEXT.exec(text)?.[1]
+  const sent = typeof data.promoCode === 'string' && CODE_SHAPE.test(data.promoCode) ? data.promoCode : null
+  const code = named ?? sent
+  if (!code) return null
+  const saving = SAVING_IN_TEXT.exec(text)
+  return { code, saving: saving ? `the ${saving[1]} becomes ${saving[2]}` : null }
 }
+
+export const checkoutCodeLine = (c: CheckoutCode): string =>
+  `Enter the code ${c.code} on the Stripe page${c.saving ? `: ${c.saving}` : ''}.`
 
 export const paymentMethodsLink = (): string => `${SEKURA_ORIGIN}/app/payment-methods`
 

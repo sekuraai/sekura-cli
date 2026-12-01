@@ -1,8 +1,10 @@
 import { Command } from 'commander'
-import { openBrowser, readKey } from '../auth.js'
+import { readKey } from '../auth.js'
 import { SignedOut, type Plan } from '../api.js'
-import { planById, waitForPayment } from '../flow.js'
-import { monthlyName, openableLink, scanLink, type PaymentState } from '../payment.js'
+import { planById, sayCheckout, waitForPayment } from '../flow.js'
+import { openLink } from '../open.js'
+import { checkoutCodeLine, monthlyName, openableLink, scanLink, type PaymentState } from '../payment.js'
+import { checkoutCodeFor, dropCheckoutCode } from '../state.js'
 import { cross, dot, say, tick } from '../ui.js'
 import { abandonPayment, offerAbandon, sayAbandoned } from './shared.js'
 
@@ -15,11 +17,6 @@ const planName = (p: Plan | undefined): string => (p?.owner && p?.name ? `${p.ow
 const minutes = (raw: string | number | undefined, fallback: number): number => {
   const n = Number(raw)
   return Number.isFinite(n) && n > 0 ? Math.min(n, 60) : fallback
-}
-
-function sayOpened(link: URL, opened: boolean): void {
-  if (opened) say(`${tick} Opened Stripe Checkout in your browser.`)
-  else { say(`${dot} Open this link in a browser to pay:`); say(`    ${link.href}`) }
 }
 
 function sayOutcome(state: PaymentState, plan: Plan | undefined): void {
@@ -54,14 +51,16 @@ export async function runPay(link: string | undefined, opts: PayOptions = {}): P
   // link, unquoted, and wrapped over three lines; pasted, zsh ran the link
   // and --plan as commands of their own (Varsha's test v5, 30 November 2026).
   if (!link && !opts.plan) { say(`${cross} Give the plan id Sekura answered with: npx sekura@latest pay --plan <id>`); return PAY_EXIT.badLink }
+  const code = opts.plan ? checkoutCodeFor(opts.plan) : null
   if (link) {
     const url = openableLink(link)
     if (!url) {
       say(`${cross} Not a Stripe Checkout or Sekura link, so it was not opened: ${link}`)
       return PAY_EXIT.badLink
     }
-    const opened = opts.open === false ? false : openBrowser(url.href)
-    sayOpened(url, opened)
+    sayCheckout(openLink(url.href, { browser: opts.open !== false }), url, code)
+  } else if (code) {
+    say(`${dot} ${checkoutCodeLine(code)}`)
   }
   const key = readKey()
   if (!opts.plan || !key) {
@@ -75,6 +74,7 @@ export async function runPay(link: string | undefined, opts: PayOptions = {}): P
   }
   const { result, state: final, plan: last } = await waitForPayment(key, planId, start, { timeoutMs: minutes(opts.timeout, 9) * 60_000, ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}) })
   if (result === 'done' || final.kind === 'paid') {
+    dropCheckoutCode(planId)
     sayOutcome(final, last)
     return final.kind === 'cancelled' ? PAY_EXIT.cancelled : PAY_EXIT.started
   }

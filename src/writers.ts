@@ -16,7 +16,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { randomBytes } from 'node:crypto'
 import { dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { ENDPOINT, PENDING_KEY, SERVER_NAME, type Target } from './catalogue.js'
+import { platform } from 'node:os'
+import { ENDPOINT, PENDING_KEY, SERVER_NAME, pathOf, type Target } from './catalogue.js'
 import { redactAll } from './auth.js'
 
 export const SECRET_MODE = 0o600
@@ -268,8 +269,32 @@ export function hasYaml(t: YamlTarget): boolean {
 
 /** A read-only question (get, list) is given a time limit: a tool that
  *  stopped to ask something on a closed stdin would hang `status` forever. */
-function spawn(bin: string, args: string[], timeout?: number) {
-  return spawnSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}) })
+type Ran = { status: number | null; stdout: string; stderr: string; error?: Error }
+
+function spawn(bin: string, args: string[], timeout?: number): Ran {
+  const options = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}) }
+  const shim = platform() === 'win32' ? batchShimOf(bin) : null
+  if (!shim) return spawnSync(bin, args, options)
+  const line = batchCommandLine(shim, args)
+  if (line === null) return { status: null, stdout: '', stderr: '', error: new Error(`${bin} cannot be run with these arguments on Windows`) }
+  return spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/v:off', '/s', '/c', line], { ...options, windowsVerbatimArguments: true, windowsHide: true })
+}
+
+const BATCH_SHIM = /\.(cmd|bat)$/i
+
+export function batchShimOf(bin: string): string | null {
+  const found = pathOf(bin)
+  return found && BATCH_SHIM.test(found) ? found : null
+}
+
+const UNSAFE_IN_CMD = /["%\r\n\0]/
+
+const cmdQuoted = (word: string): string => `"${word.replace(/(\\+)$/, '$1$1')}"`
+
+export function batchCommandLine(shim: string, args: string[]): string | null {
+  const words = [shim, ...args]
+  if (words.some((w) => UNSAFE_IN_CMD.test(w))) return null
+  return `"${words.map(cmdQuoted).join(' ')}"`
 }
 
 export function runCommand(bin: string, args: string[]): Outcome {

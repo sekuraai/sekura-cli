@@ -42,7 +42,31 @@ test('many tools: the question stays short and the names go above it', async () 
   assert.equal(few.question, 'Connect Claude Code and Cursor?')
 })
 
-test('a tool\'s remove command that finds nothing of Sekura\'s is "nothing to remove", not a failure', async () => {
+const shellStandIns = process.platform === 'win32' ? 'the stand-in tools are shell scripts' : false
+const batchStandIns = process.platform === 'win32' ? false : 'the stand-in tools are Windows batch files'
+
+test('a batch shim is run through cmd with every word quoted, and a word cmd would expand is refused', async () => {
+  const { batchCommandLine } = await import('../dist/writers.js')
+  assert.equal(
+    batchCommandLine('C:\\Users\\a b\\npm\\codex.cmd', ['mcp', 'add', 'sekura', '--url', 'https://sekura.ai/mcp?a=1&b=2']),
+    '""C:\\Users\\a b\\npm\\codex.cmd" "mcp" "add" "sekura" "--url" "https://sekura.ai/mcp?a=1&b=2""',
+  )
+  assert.equal(batchCommandLine('C:\\t\\droid.cmd', ['C:\\dir\\']), '""C:\\t\\droid.cmd" "C:\\dir\\\\""')
+  assert.equal(batchCommandLine('C:\\t\\droid.cmd', ['%PATH%']), null)
+  assert.equal(batchCommandLine('C:\\t\\droid.cmd', ['a" & calc & "']), null)
+  assert.equal(batchCommandLine('C:\\t\\droid.cmd', ['a\nb']), null)
+})
+
+test('on Windows a tool installed as a .cmd shim is run, and its answer read', { skip: batchStandIns }, async () => {
+  const { remove } = await import('../dist/writers.js')
+  const bin = mkdtempSync(join(tmpdir(), 'sekura v5 shim-'))
+  writeFileSync(join(bin, 'droid-standin.cmd'), '@echo off\r\necho Server "sekura" not found in configuration 1>&2\r\nexit /b 1\r\n')
+  writeFileSync(join(bin, 'fine-standin.cmd'), '@echo off\r\nif not "%~3"=="sekura" exit /b 1\r\nexit /b 0\r\n')
+  assert.equal(remove({ kind: 'command', bin: join(bin, 'droid-standin'), add: [], remove: ['mcp', 'remove', 'sekura'] }).status, 'absent')
+  assert.equal(remove({ kind: 'command', bin: join(bin, 'fine-standin'), add: [], remove: ['mcp', 'remove', 'sekura'] }).status, 'ran')
+})
+
+test('a tool\'s remove command that finds nothing of Sekura\'s is "nothing to remove", not a failure', { skip: shellStandIns }, async () => {
   const { remove } = await import('../dist/writers.js')
   const bin = mkdtempSync(join(tmpdir(), 'sekura-v5-bin-'))
   const droid = join(bin, 'droid-standin')

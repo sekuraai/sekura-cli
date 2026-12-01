@@ -4,8 +4,13 @@ export const unreachable = (): string => `${HOST} could not be reached. Check yo
 
 export const serverTrouble = (status: number): string => `${HOST} had a problem answering (HTTP ${status}). Try again in a minute; if it keeps happening, write to ${SUPPORT}.`
 
+export const REQUEST_TIMEOUT_MS = 25_000
+
+export const timed = (init: RequestInit, timeoutMs: number = REQUEST_TIMEOUT_MS): RequestInit =>
+  init.signal ? init : { ...init, signal: AbortSignal.timeout(timeoutMs) }
+
 export async function reach(url: string, init: RequestInit): Promise<Response> {
-  try { return await fetch(url, init) } catch { throw new Error(unreachable()) }
+  try { return await fetch(url, timed(init)) } catch { throw new Error(unreachable()) }
 }
 
 export function refusal(data: Record<string, unknown>, status: number): string {

@@ -3,8 +3,8 @@ import { readKey } from './auth.js'
 import { call, getPlans, paymentRequiredOf, tools, type Json, type PaymentChoice, type PaymentOption, type Plan, type Quote, type Reply, type ScanDetail, type Started } from './api.js'
 import { EXIT, Exit, SIGN_IN_HINT } from './exit.js'
 import { openLink, type Opened } from './open.js'
-import { openableLink, paymentState, type PaymentState } from './payment.js'
-import { dropQuote, findQuote, saveQuote, type CachedQuote } from './state.js'
+import { checkoutCodeLine, checkoutCodeOf, openableLink, paymentState, type CheckoutCode, type PaymentState } from './payment.js'
+import { dropCheckoutCode, dropQuote, findQuote, saveCheckoutCode, saveQuote, type CachedQuote } from './state.js'
 import { select, ask, dot, interactive, printJson, say, tick, waitFor } from './ui.js'
 
 export function requireKey(): string {
@@ -190,7 +190,7 @@ export async function waitForPayment(key: string, planId: string, start: Plan | 
   return { result, state: state as PaymentState, plan: last }
 }
 
-export type StartOptions = WaitOptions & { browser?: boolean; quoteId?: string | null; sayLink?: (opened: Opened, url: URL) => void }
+export type StartOptions = WaitOptions & { browser?: boolean; quoteId?: string | null; sayLink?: (opened: Opened, url: URL, code: CheckoutCode | null) => void }
 
 export type StartOutcome =
   | { kind: 'started'; text: string; data: Started; scanId: string | null; planId: string | null }
@@ -202,9 +202,22 @@ export type StartOutcome =
 /** A Checkout link is long, and wrapped by the terminal it ran back to the
  *  left edge (Varsha's test, R3). Opened, it is not printed; otherwise it
  *  gets a line of its own, never broken. */
-const sayCheckout = (opened: Opened, url: URL): void => {
+export const sayCheckout = (opened: Opened, url: URL, code: CheckoutCode | null = null): void => {
   if (opened.opened) say(`${tick} Opened Stripe Checkout in your browser.`)
   else { say(`${dot} Open this link in a browser to pay:`); say(`    ${url.href}`) }
+  if (code) say(`${dot} ${checkoutCodeLine(code)}`)
+}
+
+const settled = (o: StartOutcome): boolean => o.kind === 'paid-started' || o.kind === 'paid' || o.kind === 'payment-cancelled'
+
+async function waitedOutcome(key: string, planId: string, checkoutUrl: string, opts: StartOptions): Promise<StartOutcome> {
+  let start: Plan | undefined
+  try { start = await planById(key, planId) } catch { start = undefined }
+  const w = await waitForPayment(key, planId, start, opts)
+  if (w.state.kind === 'started') return { kind: 'paid-started', scanId: w.state.scanId, scanStatus: w.state.scanStatus, plan: w.plan, planId, checkoutUrl }
+  if (w.result === 'done' && w.state.kind === 'cancelled') return { kind: 'payment-cancelled', plan: w.plan, planId, checkoutUrl }
+  if (w.state.kind === 'paid') return { kind: 'paid', plan: w.plan, planId, checkoutUrl }
+  return { kind: 'payment-pending', why: w.result === 'skipped' ? 'skipped' : 'timeout', planId, checkoutUrl }
 }
 
 export async function startWithPayment(key: string, op: string, args: Json, opts: StartOptions = {}): Promise<StartOutcome> {
@@ -218,19 +231,17 @@ export async function startWithPayment(key: string, op: string, args: Json, opts
     const url = openableLink(due.checkoutUrl)
     if (!url) throw new Exit(EXIT.error, `Sekura answered with a payment link this CLI does not open: ${due.checkoutUrl}`)
     const planId = typeof due.planId === 'string' && due.planId ? due.planId : null
+    const code = checkoutCodeOf(due, e instanceof Error ? e.message : '')
+    if (code && planId) saveCheckoutCode(planId, code)
     const opened = openLink(url.href, { browser: opts.browser })
     if (!opened.opened && !interactive()) {
-      throw new Exit(EXIT.paymentNeedsBrowser, `Payment needs a browser. Open this link to pay; the scan starts once it is paid: ${url.href}${planId ? `\n  To wait for it here: npx sekura@latest pay --plan ${planId}` : ''}`, { checkoutUrl: url.href, planId })
+      throw new Exit(EXIT.paymentNeedsBrowser, `Payment needs a browser. Open this link to pay; the scan starts once it is paid: ${url.href}${code ? `\n  ${checkoutCodeLine(code)}` : ''}${planId ? `\n  To wait for it here: npx sekura@latest pay --plan ${planId}` : ''}`, { checkoutUrl: url.href, planId, ...(code ? { promoCode: code.code } : {}) })
     }
-    ;(opts.sayLink ?? sayCheckout)(opened, url)
+    ;(opts.sayLink ?? sayCheckout)(opened, url, code)
     if (!planId) return { kind: 'payment-pending', why: 'no-plan', planId: null, checkoutUrl: url.href }
-    let start: Plan | undefined
-    try { start = await planById(key, planId) } catch { start = undefined }
-    const w = await waitForPayment(key, planId, start, opts)
-    if (w.state.kind === 'started') return { kind: 'paid-started', scanId: w.state.scanId, scanStatus: w.state.scanStatus, plan: w.plan, planId, checkoutUrl: url.href }
-    if (w.result === 'done' && w.state.kind === 'cancelled') return { kind: 'payment-cancelled', plan: w.plan, planId, checkoutUrl: url.href }
-    if (w.state.kind === 'paid') return { kind: 'paid', plan: w.plan, planId, checkoutUrl: url.href }
-    return { kind: 'payment-pending', why: w.result === 'skipped' ? 'skipped' : 'timeout', planId, checkoutUrl: url.href }
+    const outcome = await waitedOutcome(key, planId, url.href, opts)
+    if (code && settled(outcome)) dropCheckoutCode(planId)
+    return outcome
   }
   if (opts.quoteId) dropQuote(opts.quoteId)
   const { data } = reply

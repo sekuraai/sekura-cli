@@ -18,7 +18,11 @@ export type CachedQuote = {
   expiresAt: string
 }
 
-export type ServerState = { repository?: string; quotes?: Record<string, CachedQuote> }
+export const CHECKOUT_LINK_TTL_MS = 24 * 60 * 60_000
+
+export type SavedCheckoutCode = { code: string; saving: string | null; savedAt: string }
+
+export type ServerState = { repository?: string; quotes?: Record<string, CachedQuote>; checkoutCodes?: Record<string, SavedCheckoutCode> }
 
 type StateFile = { servers: Record<string, ServerState> }
 
@@ -42,6 +46,9 @@ function writeFile(s: StateFile): void {
 const live = (quotes: Record<string, CachedQuote> | undefined, now: number): Record<string, CachedQuote> =>
   Object.fromEntries(Object.entries(quotes ?? {}).filter(([, q]) => q && Date.parse(q.expiresAt) > now))
 
+const payable = (codes: Record<string, SavedCheckoutCode> | undefined, now: number): Record<string, SavedCheckoutCode> =>
+  Object.fromEntries(Object.entries(codes ?? {}).filter(([, c]) => c && typeof c.code === 'string' && Date.parse(c.savedAt) + CHECKOUT_LINK_TTL_MS > now))
+
 export function readState(endpoint: string = ENDPOINT): ServerState {
   const s = readFile().servers[endpoint]
   return s && typeof s === 'object' ? s : {}
@@ -53,6 +60,8 @@ export function updateState(change: (s: ServerState) => ServerState | void, endp
   const next = change(current) ?? current
   next.quotes = live(next.quotes, Date.now())
   if (!Object.keys(next.quotes).length) delete next.quotes
+  next.checkoutCodes = payable(next.checkoutCodes, Date.now())
+  if (!Object.keys(next.checkoutCodes).length) delete next.checkoutCodes
   if (Object.keys(next).length) file.servers[endpoint] = next
   else delete file.servers[endpoint]
   writeFile(file)
@@ -86,4 +95,18 @@ export function findQuote(quoteId: string, endpoint: string = ENDPOINT): QuoteLo
 export function dropQuote(quoteId: string, endpoint: string = ENDPOINT): void {
   if (!readState(endpoint).quotes?.[quoteId]) return
   updateState((s) => { if (s.quotes) delete s.quotes[quoteId] }, endpoint)
+}
+
+export function saveCheckoutCode(planId: string, c: { code: string; saving: string | null }, endpoint: string = ENDPOINT): void {
+  updateState((s) => { s.checkoutCodes = { ...(s.checkoutCodes ?? {}), [planId]: { code: c.code, saving: c.saving, savedAt: new Date().toISOString() } } }, endpoint)
+}
+
+export function checkoutCodeFor(planId: string, endpoint: string = ENDPOINT): { code: string; saving: string | null } | null {
+  const c = payable(readState(endpoint).checkoutCodes, Date.now())[planId]
+  return c ? { code: c.code, saving: typeof c.saving === 'string' ? c.saving : null } : null
+}
+
+export function dropCheckoutCode(planId: string, endpoint: string = ENDPOINT): void {
+  if (!readState(endpoint).checkoutCodes?.[planId]) return
+  updateState((s) => { if (s.checkoutCodes) delete s.checkoutCodes[planId] }, endpoint)
 }

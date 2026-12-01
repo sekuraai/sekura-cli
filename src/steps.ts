@@ -2,7 +2,7 @@ import { readKey, readToolKey, redact } from './auth.js'
 import { getAccount, getBilling, getPlans, isMissingRoute, isToolError, listRepositories, SignedOut, type Account, type Billing, type Plan, type Repositories, type Repository } from './api.js'
 import { ENDPOINT, HOST, carriesKey, link } from './catalogue.js'
 import { EXIT, Exit, SIGN_IN_HINT } from './exit.js'
-import { openLink } from './open.js'
+import { GITHUB_APP_HOSTS, NOT_OPENED, SEKURA_HOSTS, openTrusted } from './open.js'
 import { cardLines, planLines } from './payment.js'
 import { buildPlan, detectTools, stepPresent, type Scope } from './plan.js'
 import { currentGithubRepo } from './repo.js'
@@ -213,8 +213,8 @@ export async function ensureTerms(s: Session, flags: StepFlags & { accept?: Term
   const page = a?.links?.dashboard ?? link('/app')
   say(`${dot} Accept the Terms before your first scan: ${page}`)
   if (interactive && await ask(`Open ${HOST} to do that now?`, { default: true, short: 'Open it now?' })) {
-    const o = openLink(page, { browser: flags.browser })
-    if (!o.opened) say(`  Open ${page}`)
+    const o = openTrusted(page, SEKURA_HOSTS, { browser: flags.browser })
+    if (!o.opened) say(o.why === 'untrusted' ? `  ${NOT_OPENED} ${page}` : `  Open ${page}`)
     const r = await waitFor(`Accept the Terms on ${HOST}; this continues by itself (Enter skips)`, async () => {
       const now = await getAccount(s.key)
       s.account = now
@@ -294,9 +294,9 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   // The install link carries a long state token: printed after "Opened" it
   // wrapped back to the left edge and was no use to anyone (Varsha's test,
   // F8). Opened, it is not printed; otherwise it gets a line of its own.
-  const opened = openLink(url, { browser: flags.browser })
+  const opened = openTrusted(url, GITHUB_APP_HOSTS, { browser: flags.browser })
   if (opened.opened) say(`  Opened ${onGithub ? 'github.com' : HOST} in your browser.`)
-  else { say('  Open this link to install it:'); say(`    ${url}`) }
+  else { say(opened.why === 'untrusted' ? `  ${NOT_OPENED}` : '  Open this link to install it:'); say(`    ${url}`) }
   const before = new Set(repos.map((r) => r.fullName.toLowerCase()))
   const r = await waitFor('Finish the install on github.com; this continues by itself (Enter skips)', async () => {
     list = await listRepositories(s.key, { refresh: true })
