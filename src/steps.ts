@@ -215,7 +215,7 @@ export async function ensureTerms(s: Session, flags: StepFlags & { accept?: Term
   if (interactive && await ask(`Open ${HOST} to do that now?`, { default: true, short: 'Open it now?' })) {
     const o = openLink(page, { browser: flags.browser })
     if (!o.opened) say(`  Open ${page}`)
-    const r = await waitFor(`Waiting for the Terms on ${HOST}… press Enter to skip`, async () => {
+    const r = await waitFor(`Accept the Terms on ${HOST}; this continues by itself (Enter skips)`, async () => {
       const now = await getAccount(s.key)
       s.account = now
       return now.termsAccepted !== false
@@ -298,7 +298,7 @@ export async function ensureApp(s: Session, flags: StepFlags & { want?: string |
   if (opened.opened) say(`  Opened ${onGithub ? 'github.com' : HOST} in your browser.`)
   else { say('  Open this link to install it:'); say(`    ${url}`) }
   const before = new Set(repos.map((r) => r.fullName.toLowerCase()))
-  const r = await waitFor('Waiting for the GitHub App install… press Enter to skip', async () => {
+  const r = await waitFor('Finish the install on github.com; this continues by itself (Enter skips)', async () => {
     list = await listRepositories(s.key, { refresh: true })
     repos = repositoriesOf(list)
     if (want && repos.some((x) => same(x.fullName, want))) return true

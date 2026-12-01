@@ -174,9 +174,9 @@ export async function waitForPayment(key: string, planId: string, start: Plan | 
   let state: PaymentState = { kind: 'waiting' }
   let cancelledSeen = 0
   let paidAt: number | null = null
-  const m = opts.message ?? 'Waiting for the payment to complete in your browser (Enter to stop waiting)'
+  const m = opts.message ?? 'Complete the payment in your browser; this continues by itself (Enter stops waiting)'
   const waiting = typeof m === 'function' ? m : () => m
-  const result = await waitFor(() => (paidAt ? 'Payment received. Waiting for the scan to start (Enter to stop waiting)' : waiting()), async () => {
+  const result = await waitFor(() => (paidAt ? 'Payment received. Starting the scan…' : waiting()), async () => {
     last = await planById(key, planId)
     state = paymentState(start, last)
     if (state.kind === 'cancelled') return ++cancelledSeen >= 2

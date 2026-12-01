@@ -140,7 +140,7 @@ Version {tos-2026-11-c+pp-2026-10-a}                  (dim)
   Not now
 Opened github.com in your browser.
    (when the browser did not open: "Open this link to install it:" and the link on its own line)
-⠋ Waiting for the GitHub App install… press Enter to skip
+⠋ Finish the install on github.com; this continues by itself (Enter skips)
 ✓ The Sekura GitHub App is installed
 ```
 
@@ -261,7 +261,7 @@ The plan-change quote opens `Sekura would move {o/r} to {More frequently}. Here 
 
 ```
 ✓ Opened Stripe Checkout in your browser.
-⠋ Waiting for the payment to complete in your browser (Enter to stop waiting)
+⠋ Complete the payment in your browser; this continues by itself (Enter stops waiting)
 ✓ Payment received. The scan of {o/r} started: scan id {…} (queued).
 ```
 
