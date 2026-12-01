@@ -1,6 +1,6 @@
 {
   "name": "sekura",
-  "version": "0.5.17",
+  "version": "0.5.18",
   "description": "Set up Sekura and scan your GitHub repositories from the terminal, and connect your coding tools: npx sekura@latest",
   "type": "module",
   "license": "MIT",
