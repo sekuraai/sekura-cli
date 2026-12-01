@@ -111,6 +111,10 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
   const flags = req.flags ?? {}
   const again = req.command ? `${req.command} --quote` : 'the same command with --quote'
   if (flags.confirm) {
+    // The payment is part of the quote: --card given here was ignored, and the
+    // confirm went to Checkout with no word (Claude's run of the customer flow,
+    // 1 December 2026). Refused, so the person knows where it goes.
+    if (flags.card) throw new Exit(EXIT.error, `--card goes with --quote: the payment is part of the quote. Run ${again} --card ${flags.card}, then --confirm the new quote. Nothing was started.`)
     const found = findQuote(flags.confirm)
     if (found.status === 'unknown') throw new Exit(EXIT.error, `There is no quote ${flags.confirm} saved here. Run ${again} to get one.`)
     if (found.status === 'expired') throw new Exit(EXIT.error, `Quote ${flags.confirm} expired at ${found.quote.expiresAt}; a quote holds for 15 minutes. Run ${again} for a new one. Nothing was started.`)

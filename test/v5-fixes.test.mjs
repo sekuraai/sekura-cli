@@ -120,3 +120,11 @@ test('pay --plan run after the payment landed reports the scan already running, 
   const pending = { id: 'p_1', status: 'pending', plan: 'once', lastScan: null }
   assert.equal(paymentState(pending, { ...pending, status: 'active', lastScan: scan }).kind, 'started')
 })
+
+test('--card with --confirm is refused, not silently ignored: the payment is part of the quote', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const home = mkdtempSync(join(tmpdir(), 'sekura-card-'))
+  const r = spawnSync('node', [new URL('../dist/cli.js', import.meta.url).pathname, '--endpoint', 'http://127.0.0.1:9', 'plan', 'start', 'o/r', '--confirm', 'q_x', '--card', 'default'], { env: { ...process.env, HOME: home, SEKURA_HOME: home, SEKURA_API_KEY: 'sek_test_x' }, encoding: 'utf8' })
+  assert.notEqual(r.status, 0)
+  assert.match(`${r.stdout}${r.stderr}`, /--card goes with --quote/)
+})
