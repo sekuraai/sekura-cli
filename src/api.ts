@@ -3,7 +3,7 @@
 // in plain JSON, so no session and no MCP library: one request per call.
 
 import { ENDPOINT, ORIGIN } from './catalogue.js'
-import { reach, serverTrouble } from './errors.js'
+import { USER_AGENT, reach, serverTrouble } from './errors.js'
 
 export class SignedOut extends Error {
   constructor(detail: string) { super(detail); this.name = 'SignedOut' }
@@ -27,6 +27,16 @@ export class ToolError extends Error {
     this.status = o.status
   }
 }
+
+/**
+ * One form of a scan id everywhere: the bare uuid. The dashboard's links
+ * carry it as ss-<uuid>, so a person who copied one passed that to
+ * `report`, which echoed it back, while `scan show` printed the bare form:
+ * the same scan under two names (Varsha's 0.5.20 test, 1 December 2026,
+ * bug 7). Every command that takes a scan id accepts both, and every line
+ * that prints one prints this. The server reads both forms too.
+ */
+export const bareScanId = (raw: string): string => raw.trim().replace(/^ss-/i, '')
 
 export const isToolError = (e: unknown, code?: string): e is ToolError =>
   e instanceof ToolError && (code === undefined || e.code === code)
@@ -56,7 +66,7 @@ const firstText = (content: unknown): string => {
 export async function call<T = Json>(key: string, op: string, args: Json = {}, opts: CallOptions = {}): Promise<Reply<T>> {
   const r = await reach(ENDPOINT, {
     method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': USER_AGENT },
     body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/call', params: { name: op, arguments: args } }),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
   })
@@ -80,7 +90,14 @@ export async function call<T = Json>(key: string, op: string, args: Json = {}, o
   const result = body.result ?? {}
   const structured = result.structuredContent && typeof result.structuredContent === 'object' ? result.structuredContent as Json : null
   const text = firstText(result.content)
-  if (result.isError) {
+  // A refusal comes in two forms. The server marks it isError for this CLI
+  // (it knows the user-agent), and answers other clients with ok: false and
+  // the code in structuredContent, without isError, so an agent shows a 409
+  // or the Checkout hand-off as an answer rather than a fault. Read only
+  // isError, a CLI whose user-agent was lost would take a refusal for a
+  // quote and ask "Do you agree?" over it (coordinator, 1 December 2026).
+  const refused = structured?.ok === false && typeof structured.code === 'string'
+  if (result.isError || refused) {
     const data = structured ?? parsedBlock(result.content) ?? {}
     const link = typeof data.link === 'string' ? data.link : undefined
     const sentence = link && text.endsWith(` ${link}`) ? text.slice(0, -link.length - 1) : text
@@ -102,7 +119,7 @@ export const CLI_API = '/api/cli/v1'
 export async function cliFetch(key: string, method: CliMethod, path: string, body?: Json, opts: CallOptions = {}): Promise<Response> {
   return reach(`${ORIGIN}${CLI_API}${path}`, {
     method,
-    headers: { authorization: `Bearer ${key}`, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+    headers: { authorization: `Bearer ${key}`, accept: 'application/json', 'user-agent': USER_AGENT, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
   })

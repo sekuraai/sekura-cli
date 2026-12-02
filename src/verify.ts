@@ -5,18 +5,18 @@
 // than from their tool later.
 
 import { ENDPOINT } from './catalogue.js'
-import { unreachable } from './errors.js'
+import { unreachable, withAgent } from './errors.js'
 
 export type Verdict = { ok: true; detail: string } | { ok: false; detail: string }
 
 async function verifyWithKey(endpoint: string, key: string, signal: AbortSignal): Promise<Verdict> {
-  const r = await fetch(endpoint, {
+  const r = await fetch(endpoint, withAgent({
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
     signal,
     redirect: 'manual',
-  })
+  }))
   if (r.status === 200) return { ok: true, detail: `Connected to ${new URL(endpoint).host}` }
   if (r.status === 401) return { ok: false, detail: `${endpoint} answers, but no longer takes your saved key: run npx sekura@latest login` }
   if (r.status === 403) return { ok: false, detail: `${endpoint} answers, but refuses your key (HTTP 403); run npx sekura@latest doctor` }
@@ -28,7 +28,7 @@ export async function verifyEndpoint(endpoint = ENDPOINT, timeoutMs = 8000, key?
   const timer = setTimeout(() => ctl.abort(), timeoutMs)
   try {
     if (key) return await verifyWithKey(endpoint, key, ctl.signal)
-    const r = await fetch(endpoint, { method: 'GET', headers: { accept: 'application/json' }, signal: ctl.signal, redirect: 'manual' })
+    const r = await fetch(endpoint, withAgent({ method: 'GET', headers: { accept: 'application/json' }, signal: ctl.signal, redirect: 'manual' }))
     const type = r.headers.get('content-type') || ''
     if (r.status === 401 && type.includes('json')) return { ok: true, detail: `${endpoint} answers and asks for a key, as it should` }
     if (r.status === 200) return { ok: true, detail: `${endpoint} answers 200` }

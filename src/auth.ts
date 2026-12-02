@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync }
 import { hostname } from 'node:os'
 import { dirname } from 'node:path'
 import { ENDPOINT, HOST, PRODUCTION, credentialsPath, usableEndpoint } from './catalogue.js'
-import { reach, refusal } from './errors.js'
+import { reach, refusal, withAgent } from './errors.js'
 import { hasBrowser, openBrowser } from './open.js'
 import { DEVICE_GRANT, deviceSignIn, remoteSession, type DeviceShown, type Poll } from './device.js'
 
@@ -189,18 +189,18 @@ export type Revoke = 'revoked' | 'unsupported' | 'failed'
 export async function revokeKey(key: string, endpoint = ENDPOINT): Promise<Revoke> {
   const origin = new URL(endpoint).origin
   try {
-    const m = await fetch(`${origin}/.well-known/oauth-authorization-server`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+    const m = await fetch(`${origin}/.well-known/oauth-authorization-server`, withAgent({ headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) }))
     const doc = m.ok ? ((await m.json().catch(() => null)) as { revocation_endpoint?: unknown } | null) : null
     if (typeof doc?.revocation_endpoint !== 'string') return 'unsupported'
     let at: URL
     try { at = new URL(doc.revocation_endpoint) } catch { return 'unsupported' }
     if (at.origin !== origin) return 'unsupported'
-    const r = await fetch(at.href, {
+    const r = await fetch(at.href, withAgent({
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams({ token: key, token_type_hint: 'access_token' }).toString(),
       signal: AbortSignal.timeout(10_000),
-    })
+    }))
     return r.ok ? 'revoked' : 'failed'
   } catch { return 'failed' }
 }
