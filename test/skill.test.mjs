@@ -124,3 +124,13 @@ test('change asks which plan and the schedule, and sends a same-plan change to t
   assert.match(SKILL, /first ask which plan they want, Weekly or More frequently, then ask\s+the schedule/)
   assert.match(SKILL, /it is a schedule change only: `quoteSchedule`, then the two-step\s+rule \(`updateSchedule`\), never `quotePlanChange`/)
 })
+
+// Varsha's 0.5.20 test, 1 December 2026: Claude Code offered
+// America/Los_Angeles on a New York machine, and passed on "once_not_sold"
+// and a plan_… id to the person (bug 21).
+test('the time zone is asked, the computer\'s own offered first, and a refusal is relayed without its code or ids', () => {
+  assert.ok(SKILL.includes("Always ask the time zone, and offer the computer's own first (run `date +%Z` or read the system's zone); never assume one, such as America/Los_Angeles."))
+  assert.ok(SKILL.includes('A refusal (`ok: false` with a `code`) is an expected answer, not a failure: relay its words as they are, and never show the person its code (such as `once_not_sold`) or an internal id (such as a `plan_…` id).'))
+  const tell = SKILL.split('## What to tell the user')[1]
+  assert.ok(tell && tell.includes('A refusal (`ok: false`'), 'under What to tell the user')
+})

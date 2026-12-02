@@ -37,7 +37,7 @@ the first word:
   monthly plans: Weekly (`tier` `always`, the default) and More frequently
   (`tier` `pro`). Use `pro` only when the user asks for More frequently, and
   call it More frequently, never by its schedule kind (`daily`). It needs a
-  schedule; if the user gave none, ask before quoting, and always ask the time zone.
+  schedule; if the user gave none, ask before quoting. Always ask the time zone, and offer the computer's own first (run `date +%Z` or read the system's zone); never assume one, such as America/Los_Angeles.
   - Weekly: a weekday and a time (`schedule.kind` `weekly`), or on demand. At most
     one scan in seven days.
   - More frequently: every day, every second day or every third day at a time
@@ -211,13 +211,14 @@ the GitHub App), 6 that agreement is needed, 7 that a payment needs a browser.
 
 ## What to tell the user
 
+- A refusal (`ok: false` with a `code`) is an expected answer, not a failure: relay its words as they are, and never show the person its code (such as `once_not_sold`) or an internal id (such as a `plan_…` id).
 - After the first scan, a repository is scanned on a monthly plan; Sekura sells no one-time scan. A new account's first scan is quoted with `quoteScan` like any scan: $10 on a Stripe Checkout page, free with the code NPMSCAN, which the user types there themselves. Say so in the quote, and after their yes give them the Checkout link; never offer a saved card for it.
 - The plans a user can buy here: a monthly plan for
   one repository, Weekly ($10 a month per repository) or More frequently ($25 a
   month per repository). The quote's price is the one that counts. There is no
   trial. Enterprise is quoted by Sekura: give no price or plan name for it.
 - When `getAccount` says the Terms are not accepted or the GitHub App is not installed, tell the user to run `npx sekura@latest` in a terminal (or `npx sekura@latest terms`, or `npx sekura@latest repos --add`), or give them the link it names; for an unverified email, give the link. A scan cannot start before that.
-- One Sekura account at a time. If the `sekura` server you were set up with fails (signed out, a 401, "connection is no longer valid"), stop and tell the user: their Sekura sign-in here no longer works, and `npx sekura@latest login` (with the same `--endpoint` it was set up with) signs in again. Never answer from another Sekura connection instead, such as the claude.ai connector: it can be a different account on a different server, with other scans and prices. If you use one at the user's request, first say which account and server it is (`getAccount`).
+- One Sekura account at a time. If the `sekura` server you were set up with fails (signed out, a 401, "connection is no longer valid"), stop and tell the user: their Sekura sign-in here no longer works, and give the full command for the server this tool points at, as this skill writes it: `npx sekura@latest login`. A copy installed for a server other than sekura.ai already carries its `--endpoint` in every command; if the `sekura` server's address in this tool's settings is on a server other than sekura.ai and the command here has no `--endpoint`, add `--endpoint` with that server's origin (for example `--endpoint https://dev.sekura.ai`). Never answer from another Sekura connection instead, such as the claude.ai connector: it can be a different account on a different server, with other scans and prices. If you use one at the user's request, first say which account and server it is (`getAccount`).
 - A scan can take a while. Offer `getScan` to check on it rather than polling in a loop.
 - Findings carry proof. When summarising, keep the evidence the finding gives; do not soften a severity.
 - Sekura scans only repositories the user has granted through the Sekura GitHub App. To add one: `npx sekura@latest repos --add` in a terminal.
