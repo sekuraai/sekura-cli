@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { tools, type Scan } from '../api.js'
+import { bareScanId, tools, type Scan } from '../api.js'
 import { Exit, EXIT } from '../exit.js'
 import { requireKey } from '../flow.js'
 import { dot, printTable, say, type Column } from '../ui.js'
@@ -10,7 +10,7 @@ export type ScansOptions = { limit?: string | number; json?: boolean }
 const day = (iso: string | null | undefined): string => (iso ? iso.replace('T', ' ').slice(0, 16) : '')
 
 const COLUMNS: Column<Scan>[] = [
-  { header: 'SCAN ID', value: (s) => s.id },
+  { header: 'SCAN ID', value: (s) => bareScanId(s.id) },
   { header: 'REPOSITORY', value: (s) => (s.target_owner && s.target_repo ? `${s.target_owner}/${s.target_repo}` : '') },
   { header: 'STATUS', value: (s) => s.status },
   { header: 'FINDINGS', value: (s) => (s.status === 'done' ? s.findings_count ?? 0 : ''), align: 'right' },

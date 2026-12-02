@@ -1,11 +1,11 @@
 import { Command } from 'commander'
 import { input } from '@inquirer/prompts'
-import { call, getPlans, isToolError, tools, type Cancelled, type Json, type Plan, type Schedule } from '../api.js'
+import { bareScanId, call, getPlans, isToolError, tools, type Cancelled, type Json, type Plan, type Schedule } from '../api.js'
 import { EXIT, Exit, messageFor } from '../exit.js'
-import { confirmQuote, requireKey, startWithPayment, type Agreed, type Quoted } from '../flow.js'
+import { confirmQuote, requireKey, startWithPayment, type Outcome } from '../flow.js'
 import { monthlyName } from '../payment.js'
 import { select, cross, dot, interactive, printJson, printTable, say, type Column } from '../ui.js'
-import { afterStart, ready, resolveRepository, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
+import { afterStart, alreadyHints, ready, resolveRepository, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
 
 export type PlansOptions = { json?: boolean }
 
@@ -25,7 +25,7 @@ const COLUMNS: Column<Plan>[] = [
   { header: 'SCHEDULE', value: (p) => (monthlyName(p) ? p.schedule?.description ?? '' : '') },
   { header: 'STATE', value: stateOf },
   { header: 'NEXT RUN (UTC)', value: (p) => when(p.nextRunAt) },
-  { header: 'LAST SCAN', value: (p) => (p.lastScan ? `${p.lastScan.id} ${p.lastScan.status}` : '') },
+  { header: 'LAST SCAN', value: (p) => (p.lastScan ? `${bareScanId(p.lastScan.id)} ${p.lastScan.status}` : '') },
 ]
 
 export async function runPlans(opts: PlansOptions = {}): Promise<void> {
@@ -153,8 +153,8 @@ async function scheduleFor(tier: string | undefined, f: ScheduleFlags, command: 
 async function quoteSchedule(
   f: ScheduleFlags & { confirm?: string; yes?: boolean },
   ask: () => Promise<Json>,
-  quote: (args: Json) => Promise<Agreed | Quoted>,
-): Promise<Agreed | Quoted> {
+  quote: (args: Json) => Promise<Outcome>,
+): Promise<Outcome> {
   for (;;) {
     const args = await ask()
     try { return await quote(args) } catch (e) {
@@ -189,6 +189,17 @@ export async function runPlanStart(repo: string | undefined, opts: PlanStartOpti
   const tier = tierOf(opts.tier)
   const command = `npx sekura@latest plan start ${repository}`
   await ready(async () => {
+    // Asked first, as plan change does: the four schedule questions came
+    // before "already on a monthly plan" (Varsha's 0.5.20 test, 1 December
+    // 2026, bug 14). The plans list not answering is no reason to stop; the
+    // server refuses a second plan itself.
+    if (!opts.confirm) {
+      const plan = await planFor(key, repository).catch(() => undefined)
+      if (plan && liveMonthly(plan)) {
+        const sched = plan.schedule?.description ? `, scanned ${plan.schedule.description}` : ''
+        throw new Exit(EXIT.error, `${repository} is already on ${monthlyName(plan) === 'Your monthly plan' ? 'a monthly plan' : monthlyName(plan)}${sched}. Nothing was started or charged.\n  ${alreadyHints(repository)}`, { code: 'already_always', planId: plan.id, repository })
+      }
+    }
     const agreed = await quoteSchedule(opts,
       async () => (opts.confirm ? { repository } : { repository, tier, schedule: await scheduleFor(tier, opts, command) }),
       (args) => confirmQuote({
@@ -200,11 +211,16 @@ export async function runPlanStart(repo: string | undefined, opts: PlanStartOpti
         question: `Do you agree, and start ${tier === 'pro' ? 'More frequently' : 'Weekly'} for ${repository}?`,
         sayQuote: (text) => sayText(text, repository),
       }))
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     await afterStart(key, outcome, { what: `The plan for ${repository}`, repository, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json })
-  })
+  }, { repository })
 }
+
+/** A monthly plan that is running and not cancelled: the server's test for
+ *  already_always (sekura-www, src/connector/always.ts). A cancelled plan
+ *  can be started again. */
+export const liveMonthly = (p: Plan): boolean => p.status === 'active' && p.plan === 'always' && !p.canceledAt
 
 async function planFor(key: string, repository: string): Promise<Plan | undefined> {
   const [owner, name] = repository.toLowerCase().split('/')
@@ -236,7 +252,7 @@ export async function runPlanSchedule(repo: string | undefined, opts: PlanSchedu
         question: `Change the schedule for ${repository}?`,
         sayQuote: (text) => sayText(text, repository),
       }))
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     if (outcome.kind === 'started') {
       if (opts.json) printJson(outcome.data)
@@ -244,7 +260,7 @@ export async function runPlanSchedule(repo: string | undefined, opts: PlanSchedu
       return
     }
     await afterStart(key, outcome, { what: `The new schedule for ${repository}`, repository, watch: false, json: opts.json })
-  })
+  }, { repository })
 }
 
 export type PlanChangeOptions = QuoteOptions & ScheduleFlags & { to?: string; cwd?: string }
@@ -284,7 +300,7 @@ export async function runPlanChange(repo: string | undefined, opts: PlanChangeOp
         question: `Move ${repository} to ${toName}?`,
         sayQuote: (text) => sayText(text, repository),
       }))
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     if (outcome.kind === 'started') {
       if (opts.json) printJson(outcome.data)
@@ -292,7 +308,7 @@ export async function runPlanChange(repo: string | undefined, opts: PlanChangeOp
       return
     }
     await afterStart(key, outcome, { what: `The plan change for ${repository}`, repository, watch: false, json: opts.json })
-  })
+  }, { repository })
 }
 
 export type PlanRunOptions = QuoteOptions & FollowFlags & { cwd?: string }
@@ -311,10 +327,10 @@ export async function runPlanRun(repo: string | undefined, opts: PlanRunOptions 
       question: `Start a scan of ${repository} now?`,
       sayQuote: (text) => sayText(text, repository),
     })
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     await afterStart(key, outcome, { what: `The scan of ${repository}`, repository, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json })
-  })
+  }, { repository })
 }
 
 export type PlanCancelOptions = QuoteOptions & { cwd?: string }
@@ -332,12 +348,13 @@ export async function runPlanCancel(repo: string | undefined, opts: PlanCancelOp
       command: `npx sekura@latest plan cancel ${repository}`,
       question: `Cancel the plan for ${repository}?`,
       sayQuote: (text) => sayText(text, repository),
+      nothing: 'Nothing was cancelled.',
     })
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const reply = await call<Cancelled>(key, agreed.confirmOperation, withoutConfirm(agreed.confirmArguments as Json))
     if (opts.json) printJson(reply.data)
     else sayText(reply.text, repository)
-  })
+  }, { repository })
 }
 
 const REPO_ARG = 'owner/repo; the default is your saved repository, then this folder\'s GitHub remote'

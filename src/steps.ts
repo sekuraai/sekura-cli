@@ -57,6 +57,23 @@ export function localConnections(opts: { cwd?: string; scope?: Scope; key?: stri
   return { detected: detected.length, rows, skipped: plan.skipped.map((s) => ({ name: s.tool.name, why: s.why })), connected }
 }
 
+/** The saved default repository, as the account names it, when it is one of
+ *  the repositories the account can scan; otherwise null (bug 17). */
+export const scannableOf = (saved: string | null, names: string[]): string | null =>
+  (saved ? names.find((n) => same(n, saved)) ?? null : null)
+
+/** The saved default, when the signed-in account can scan it. Null when it
+ *  cannot, or when the list could not be read: a hint that names a
+ *  repository the account cannot scan sends the person to a refusal. */
+export async function scannableDefault(key: string): Promise<string | null> {
+  const saved = defaultRepository()
+  if (!saved) return null
+  try {
+    const names = repositoriesOf(await listRepositories(key)).filter((r) => !r.empty).map((r) => r.fullName)
+    return scannableOf(saved, names)
+  } catch { return null }
+}
+
 export type CheckId = 'signIn' | 'terms' | 'email' | 'app' | 'repositories' | 'plans' | 'cards' | 'tools'
 
 export type CheckState = 'ready' | 'todo' | 'unknown' | 'info'
@@ -90,7 +107,11 @@ export async function readiness(key: string | null, opts: { cwd?: string; scope?
     detail: tools.connected.length ? `connected: ${tools.connected.join(', ')}` : tools.detected ? 'none of the tools on this machine is connected' : 'no supported coding tool found on this machine',
     ...(tools.connected.length ? {} : { fix: tools.detected ? 'npx sekura@latest init' : 'npx sekura@latest init --tools <tool>' }),
   }
-  const base = { server: ENDPOINT, repositories: [] as string[], defaultRepository: defaultRepository(), plans: [] as Plan[], billing: null, tools }
+  // The saved default is named only once the signed-in account is known to
+  // scan it. After a logout and a sign-in as another account, status still
+  // read "default Srivarsha1031/NodeGoat", the first account's repository
+  // (Varsha's 0.5.20 test, 1 December 2026, bug 17).
+  const base = { server: ENDPOINT, repositories: [] as string[], defaultRepository: null as string | null, plans: [] as Plan[], billing: null, tools }
   if (!key) {
     return {
       ...base, signedIn: false, ready: false, account: null,
@@ -123,6 +144,7 @@ export async function readiness(key: string | null, opts: { cwd?: string; scope?
   if (repos.ok) {
     const installs = repos.value.installations ?? []
     names = installs.flatMap((i) => i.repositories).filter((r) => !r.empty).map((r) => r.fullName)
+    base.defaultRepository = scannableOf(defaultRepository(), names)
     const accounts = installs.map((i) => i.account).filter((a): a is string => !!a)
     const broken = installs.filter((i) => i.error && i.error !== 'partial').map((i) => `${i.account}: ${i.error}`)
     checks.push(installs.length
@@ -173,8 +195,8 @@ export const readinessJson = (r: Readiness): Record<string, unknown> => ({
   tools: r.tools,
 })
 
-export async function ensureSignedIn(flags: StepFlags & SignInFlags = {}): Promise<Session> {
-  const s = await obtainSession({ interactive: isInteractive(flags), legacy: flags.legacy, device: flags.device, browser: flags.browser, quiet: flags.json })
+export async function ensureSignedIn(flags: StepFlags & SignInFlags & { already?: boolean } = {}): Promise<Session> {
+  const s = await obtainSession({ interactive: isInteractive(flags), legacy: flags.legacy, device: flags.device, browser: flags.browser, quiet: flags.json, already: flags.already })
   if (!s) {
     throw new Exit(EXIT.notSignedIn, isInteractive(flags)
       ? 'Not signed in; nothing was changed. Run npx sekura@latest login to try again.'

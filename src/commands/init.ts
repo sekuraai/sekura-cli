@@ -182,6 +182,8 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   // are the defaults; a flag answers its own question.
   const detected = detectTools(cwd)
   let chosen: string[]
+  /** The tools step 1 named one by one; step 2 does not name them again. */
+  const listed = new Set<string>()
   if (opts.tools) {
     const names = opts.tools.split(',').map((s) => s.trim()).filter(Boolean)
     const unknown = unknownTools(names)
@@ -194,10 +196,19 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   } else {
     chosen = detected.map((t) => t.id)
     step('Detect tools')
+    // The tools already connected, by name, and the rest in one line. All
+    // thirteen were listed, twelve as "needs setup", and step 2 listed the
+    // same names again above "Connect these 13 tools?" (Varsha's 0.5.20
+    // test, 1 December 2026, W1 and W2).
+    const others: string[] = []
     for (const t of detected) {
       let present: boolean | 'unknown' = false
       try { const st = buildPlan({ tools: [t.id], scope: 'user', skill: false, cwd }).steps[0]; present = st ? stepPresent(st) : false } catch { present = false }
-      say(present === true ? `${tick} ${t.name}  ${c.dim('connected')}` : `${warn} ${t.name}  ${c.dim('needs setup')}`)
+      if (present === true) { say(`${tick} ${t.name}  ${c.dim('connected')}`); listed.add(t.id) } else others.push(t.name)
+    }
+    if (others.length) {
+      const n = others.length
+      say(`${warn} ${n}${listed.size ? ' other' : ''} ${n === 1 ? 'tool' : 'tools'} found; you choose ${n === 1 ? 'it' : 'them'} in the next step.`)
     }
     const missing = TOOLS.length - detected.length
     if (missing > 0) say(`  ${c.dim(`○ ${missing} more supported ${missing === 1 ? 'tool' : 'tools'}, not installed here`)}`)
@@ -229,12 +240,15 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       step('Choose tools')
       const names = chosen.map((id) => toolById(id)?.name ?? id)
       const parts = summaryParts({ names, scope, skill, signIn: login ? (hasKey ? 'saved' : 'sign-in') : null })
-      for (const l of parts.details.split('\n')) say(`  ${c.dim(l.trim())}`)
+      // The names line only for tools step 1 did not name (W2).
+      const namedAbove = chosen.every((id) => listed.has(id))
+      const lines = parts.details.split('\n')
+      for (const l of namedAbove && lines.length > 1 ? lines.slice(1) : lines) say(`  ${c.dim(l.trim())}`)
       const answer = await select<'yes' | 'edit' | 'no'>({
         message: parts.question,
         choices: [
           { name: 'Yes', value: 'yes' },
-          { name: 'Choose: tools, where, skill, sign-in', value: 'edit' },
+          { name: 'Let me choose', value: 'edit' },
           { name: 'No, change nothing', value: 'no' },
         ],
       })
@@ -259,10 +273,14 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
         }
         if (open.skill) skill = await ask('Install the skill? It teaches your agent to quote every scan first.', { default: true, short: 'Install the skill?' })
         if (open.login) {
+          // No here leaves login false: the tools get no key and each signs in
+          // on its own the first time it is used, and the Terms, GitHub App
+          // and repository steps are left for later. "Use your saved
+          // sign-in? Your tools use it too." said neither (W4).
           login = await ask(hasKey
-            ? 'Use your saved sign-in? Your tools use it too.'
+            ? 'Give your coding tools this sign-in? (No: each tool signs in on its own, and the account steps here are skipped)'
             : 'Sign in to Sekura after the review? Your tools use the same sign-in.',
-          { default: true, short: hasKey ? 'Use the saved sign-in?' : 'Sign in to Sekura?' })
+          { default: true, short: hasKey ? 'Give your coding tools this sign-in?' : 'Sign in to Sekura?' })
         }
       }
     }

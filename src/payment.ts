@@ -54,7 +54,7 @@ export function paymentState(start: Plan | undefined, now: Plan | undefined): Pa
   if (!now) return start ? { kind: 'cancelled' } : { kind: 'waiting' }
   if (now.status === 'active') {
     const scan = newScanOf(start, now)
-    if (scan) return { kind: 'started', scanId: scan.id, scanStatus: scan.status }
+    if (scan) return { kind: 'started', scanId: scan.id.replace(/^ss-/i, ''), scanStatus: scan.status }
     const backAsItWas = start?.status === 'pending' && (start.pendingFrom === 'rerun' || start.pendingFrom === 'upgrade') && !now.nextRunAt && !now.pendingFrom
     return backAsItWas && start.plan === now.plan ? { kind: 'cancelled' } : { kind: 'paid' }
   }

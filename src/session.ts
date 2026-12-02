@@ -69,7 +69,11 @@ export async function signInWithGithub(opts: GithubSignInOptions = {}): Promise<
   return pollGithubSignIn(code, opts)
 }
 
-export type SessionOptions = { quiet?: boolean }
+/** already: the run is `login`, and a key that works means the person is
+ *  signed in already. "Signed in to Sekura as X" read as a fresh sign-in,
+ *  with no word on how to use another account (Varsha's 0.5.20 test,
+ *  1 December 2026). */
+export type SessionOptions = { quiet?: boolean; already?: boolean }
 
 const who = (account: Account | SignedInAccount | null, key: string): string => account?.email ?? account?.name ?? redact(key)
 
@@ -82,7 +86,9 @@ export async function currentSession(opts: SessionOptions = {}): Promise<Session
   try {
     const account = await getAccount(existing)
     if (!fromEnv) adoptSavedKey()
-    tell(`${tick} Signed in to Sekura as ${who(account, existing)}${fromEnv ? ' (SEKURA_API_KEY)' : ''}`)
+    if (opts.already) {
+      tell(`${tick} Already signed in as ${who(account, existing)}${fromEnv ? ' (SEKURA_API_KEY)' : ''}. To use another account, ${fromEnv ? 'set SEKURA_API_KEY to its key' : 'run npx sekura@latest logout first'}.`)
+    } else tell(`${tick} Signed in to Sekura as ${who(account, existing)}${fromEnv ? ' (SEKURA_API_KEY)' : ''}`)
     return { key: existing, account, kind, fresh: false }
   } catch (e) {
     if (!(e instanceof SignedOut)) {
@@ -138,8 +144,8 @@ export async function signInFresh(flags: SignInFlags = {}): Promise<Session | nu
   }
 }
 
-export async function obtainSession(opts: SignInFlags & { interactive: boolean; quiet?: boolean }): Promise<Session | null> {
-  const s = await currentSession({ quiet: opts.quiet })
+export async function obtainSession(opts: SignInFlags & SessionOptions & { interactive: boolean }): Promise<Session | null> {
+  const s = await currentSession({ quiet: opts.quiet, already: opts.already })
   if (s || !opts.interactive) return s
   return signInFresh(opts)
 }

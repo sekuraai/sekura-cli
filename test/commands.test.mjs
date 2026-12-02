@@ -106,8 +106,9 @@ test('status asks each tool\'s own list, and says when nothing is connected', { 
   reset()
   said = ''
   await runStatus({ cwd: PROJECT, verify: false })
-  assert.match(said, /OpenAI Codex: not connected/)
-  assert.match(said, /Factory Droid: not connected/)
+  // Tools not connected are counted, not listed (Varsha's 0.5.20 test, 1 December 2026).
+  assert.doesNotMatch(said, /OpenAI Codex|Factory Droid/)
+  assert.match(said, /2 supported tools found, not connected: npx sekura@latest init connects them/)
   assert.doesNotMatch(said, /ask it/)
   assert.match(said, /Nothing on this machine is connected to Sekura\./)
 
@@ -116,7 +117,8 @@ test('status asks each tool\'s own list, and says when nothing is connected', { 
   said = ''
   await runStatus({ cwd: PROJECT, verify: false })
   assert.match(said, /OpenAI Codex: connected/)
-  assert.match(said, /Factory Droid: not connected/, 'an entry at another address is not this connection')
+  assert.doesNotMatch(said, /Factory Droid/, 'an entry at another address is not this connection')
+  assert.match(said, /1 other supported tool found, not connected/)
   assert.doesNotMatch(said, /Nothing on this machine/)
 })
 

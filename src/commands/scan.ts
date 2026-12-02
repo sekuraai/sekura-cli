@@ -1,9 +1,9 @@
 import { Command } from 'commander'
-import { call, tools, type Cancelled, type Json } from '../api.js'
+import { bareScanId, call, tools, type Cancelled, type Json } from '../api.js'
 import { confirmQuote, requireKey, scanFinished, startWithPayment, watchScan } from '../flow.js'
 import { EXIT, Exit } from '../exit.js'
 import { dot, printJson, say } from '../ui.js'
-import { afterStart, merged, ready, resolveRepository, sayFindings, sayScan, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
+import { afterStart, merged, ready, stoppedWatching, resolveRepository, sayFindings, sayScan, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
 
 export type ScanOptions = QuoteOptions & { watch?: boolean; report?: boolean; output?: string; cwd?: string; intervalMs?: number; timeoutMs?: number }
 
@@ -21,16 +21,17 @@ export async function runScan(repo: string | undefined, opts: ScanOptions = {}):
       question: `Do you agree, and start the scan of ${repository}?`,
       sayQuote: (text) => sayText(text, repository),
     })
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })
     await afterStart(key, outcome, { what: `The scan of ${repository}`, repository, watch: opts.watch, report: opts.report, output: opts.output, json: opts.json, intervalMs: opts.intervalMs, timeoutMs: opts.timeoutMs })
-  })
+  }, { repository })
 }
 
 export type ShowOptions = { watch?: boolean; json?: boolean; findings?: boolean; intervalMs?: number; timeoutMs?: number }
 
-export async function runScanShow(scanId: string, opts: ShowOptions = {}): Promise<void> {
+export async function runScanShow(given: string, opts: ShowOptions = {}): Promise<void> {
   const key = requireKey()
+  const scanId = bareScanId(given)
   let detail = (await ready(() => tools.getScan(key, { scanId }))).data
   if (opts.watch && !scanFinished(detail.scan.status)) {
     const w = await watchScan(key, scanId, {
@@ -41,7 +42,7 @@ export async function runScanShow(scanId: string, opts: ShowOptions = {}): Promi
     if (w.detail) detail = w.detail
     if (w.result !== 'done') {
       if (opts.json) printJson(detail)
-      throw new Exit(EXIT.stoppedWaiting, `${w.result === 'skipped' ? 'Stopped watching' : 'Still running after the wait'}; the scan carries on.`, { scanId, status: w.status })
+      throw new Exit(EXIT.stoppedWaiting, stoppedWatching(w.result, scanId), { scanId, status: w.status })
     }
   }
   if (opts.json) { printJson(detail); return }
@@ -52,8 +53,9 @@ export async function runScanShow(scanId: string, opts: ShowOptions = {}): Promi
   }
 }
 
-export async function runScanCancel(scanId: string, opts: QuoteOptions = {}): Promise<void> {
+export async function runScanCancel(given: string, opts: QuoteOptions = {}): Promise<void> {
   const key = requireKey()
+  const scanId = bareScanId(given)
   const args = { scanId }
   await ready(async () => {
     const agreed = await confirmQuote({
@@ -63,9 +65,10 @@ export async function runScanCancel(scanId: string, opts: QuoteOptions = {}): Pr
       flags: opts,
       command: `npx sekura@latest scan cancel ${scanId}`,
       question: 'Cancel this scan?',
-      sayQuote: sayText,
+      sayQuote: (text) => sayText(text),
+      nothing: 'Nothing was cancelled.',
     })
-    if (agreed.kind === 'quoted') return
+    if (agreed.kind !== 'agreed') return
     const reply = await call<Cancelled>(key, agreed.confirmOperation, withoutConfirm(agreed.confirmArguments as Json))
     if (opts.json) printJson(reply.data)
     else sayText(reply.text)

@@ -29,13 +29,21 @@ export async function runStatus(opts: StatusOptions): Promise<StatusResult> {
   if (note) say(`  ${note}`)
   const local = localConnections({ cwd, scope })
   if (!local.detected) say('  No supported coding tool found on this machine.')
+  // The tools that are connected (or cannot be checked) by name, and the
+  // others found here in one line. Every tool on the machine was listed,
+  // twelve of them "not connected" (Varsha's 0.5.20 test, 1 December 2026).
   const seen: (boolean | 'unknown')[] = []
+  let others = 0
   for (const row of local.rows) {
-    if (row.kind === 'tool') seen.push(row.state)
+    if (row.kind === 'tool') {
+      seen.push(row.state)
+      if (row.state === false) { others++; continue }
+    }
     say(`${row.state === true ? tick : row.state === 'unknown' ? dot : cross} ${row.label}: ${row.word}`)
   }
   for (const s of local.skipped) say(`${dot} ${s.name}: ${s.why}`)
   if (seen.length && !local.skipped.length && seen.every((p) => p === false)) say(`${dot} Nothing on this machine is connected to Sekura.`)
+  if (others) say(`${dot} ${others}${seen.some((p) => p !== false) ? ' other' : ''} supported ${others === 1 ? 'tool' : 'tools'} found, not connected: npx sekura@latest init connects them`)
   let result: StatusResult = { readiness: null, server: null }
   if (opts.verify !== false) {
     const server = await verifyEndpoint(ENDPOINT, 8000, key)

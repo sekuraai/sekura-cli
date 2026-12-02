@@ -12,8 +12,8 @@ import { credentialsPath, forgetKey, hostOf, readSavedKey, savedCredentials } fr
 import { EXIT, Exit } from '../exit.js'
 import { howToScan, toolLogin } from '../guide.js'
 import { revokeSessionKey, toolKeyFor, toolKeyName } from '../session.js'
-import { ensureSignedIn, ensureTerms, TERMS_LATER } from '../steps.js'
-import { defaultRepository } from '../state.js'
+import { ensureSignedIn, ensureTerms, scannableDefault, TERMS_LATER } from '../steps.js'
+import { defaultRepository, setDefaultRepository } from '../state.js'
 import type { Wait } from '../ui.js'
 import { cross, dot, say, tick } from '../ui.js'
 
@@ -30,7 +30,7 @@ export async function runLogin(opts: LoginOptions): Promise<number> {
   say()
   const note = serverNote()
   if (note) say(`  ${note}`)
-  const session = await ensureSignedIn({ interactive, legacy: opts.legacyLogin, device: opts.device, browser: opts.browser })
+  const session = await ensureSignedIn({ interactive, legacy: opts.legacyLogin, device: opts.device, browser: opts.browser, already: true })
 
   let toolKey = session.key
   try {
@@ -76,7 +76,7 @@ export async function runLogin(opts: LoginOptions): Promise<number> {
     if (interactive) await ensureTerms(session, { interactive, soft: true })
     else say(`${dot} ${TERMS_LATER}`)
   }
-  if (names.length) { say(); howToScan(names, defaultRepository(), a) }
+  if (names.length) { say(); howToScan(names, await scannableDefault(session.key), a) }
   say()
   return failed
 }
@@ -105,6 +105,11 @@ export async function runLogout(): Promise<void> {
     say(r === 'revoked' ? `${tick} Revoked your sign-in key on ${hostOf(ENDPOINT)}` : `${dot} ${hostOf(ENDPOINT)} did not revoke your sign-in key from here. Revoke it at ${KEYS_PAGE}.`)
   }
   say(forgetKey() ? `${tick} Removed it from ${credentialsPath()}` : `${dot} No saved key at ${credentialsPath()}`)
+  // The default repository belongs to the account that chose it: kept, it
+  // was named to the next account that signed in here (Varsha's 0.5.20
+  // test, 1 December 2026, bug 17).
+  const repository = defaultRepository()
+  if (repository) { setDefaultRepository(null); say(`${tick} Forgot your default repository, ${repository}`) }
   say(saved.kind === 'cli'
     ? `  The key your coding tools use was made from this sign-in, so Sekura ends it too. Run npx sekura@latest to sign in again and give them a new one.`
     : `  Tools that were given the key keep it until you run npx sekura@latest uninstall. To end it everywhere: ${KEYS_PAGE}.`)

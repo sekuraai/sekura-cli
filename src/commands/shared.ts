@@ -2,10 +2,10 @@
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Command } from 'commander'
-import { CLI_API, ToolError, cliApi, cliFetch, isMissingRoute, isToolError, tools, type Findings, type Json, type ReportLink, type ScanDetail } from '../api.js'
+import { CLI_API, ToolError, bareScanId, cliApi, cliFetch, isMissingRoute, isToolError, tools, type Findings, type Json, type ReportLink, type ScanDetail } from '../api.js'
 import { EXIT, Exit, exitCodeFor, messageFor } from '../exit.js'
 import { exitCodeOfStart, scanFinished, watchScan, type ConfirmFlags, type StartOutcome } from '../flow.js'
-import { scanLink } from '../payment.js'
+import { openableLink, scanLink } from '../payment.js'
 import { currentGithubRepo } from '../repo.js'
 import { defaultRepository } from '../state.js'
 import { ask, c, cross, dot, interactive, say, tick } from '../ui.js'
@@ -31,13 +31,70 @@ export function merged<T extends Record<string, unknown>>(cmd: Command): T {
   return out as T
 }
 
-export async function ready<T>(fn: () => Promise<T>): Promise<T> {
+/**
+ * Every refusal from Sekura, as the person at the terminal reads it. A
+ * refusal was printed as the server wrote it, for an agent: "updateSchedule
+ * changes when it runs; cancelPlan ends it" reached the terminal, and the
+ * reader was given no command to run (Varsha's 0.5.20 test, 1 December 2026,
+ * bugs 13 to 15). The repository is the command's own, for a refusal whose
+ * data does not name one.
+ */
+export async function ready<T>(fn: () => Promise<T>, ctx: { repository?: string } = {}): Promise<T> {
   try { return await fn() } catch (e) {
-    if (e instanceof ToolError && exitCodeFor(e) === EXIT.accountNotReady) {
-      throw new Exit(EXIT.accountNotReady, `${messageFor(e)}\n  ${DOCTOR_HINT}`, { code: e.code, ...e.data })
+    if (e instanceof ToolError) {
+      const code = exitCodeFor(e)
+      throw new Exit(code, `${refusalText(e, ctx.repository)}${code === EXIT.accountNotReady ? `\n  ${DOCTOR_HINT}` : ''}`, { code: e.code, ...e.data })
     }
     throw e
   }
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+/** What to run about a monthly plan that is already there. */
+export const alreadyHints = (repo: string): string =>
+  `To change when it runs: npx sekura@latest plan schedule ${repo}. To end it: npx sekura@latest plan cancel ${repo}`
+
+/**
+ * The terminal commands for a refusal, by its code. The server's sentence
+ * says what happened, to "you", with no tool names; the commands are the
+ * CLI's to add, because only the CLI knows it is in a terminal. Each line
+ * goes through say(), which adds --endpoint off production.
+ */
+export function refusalHints(e: ToolError, repository?: string): string[] {
+  const repo = str(e.data.repository) ?? repository ?? 'owner/repo'
+  switch (e.code) {
+    // A one-time scan after the first: Sekura sells only monthly plans then.
+    case 'once_not_sold': return [`Put it on a plan: npx sekura@latest plan start ${repo}`]
+    case 'already_always': return [alreadyHints(repo)]
+    // A payment is waiting. data.checkoutUrl is there while Stripe's page is
+    // still open; only a Stripe or Sekura link is printed to be opened.
+    case 'pending': {
+      const planId = str(e.data.planId)
+      const raw = str(e.data.checkoutUrl)
+      const url = raw ? openableLink(raw)?.href ?? null : null
+      return [
+        ...(url ? [`To pay: open ${url}`] : []),
+        ...(planId ? [`To wait for it: npx sekura@latest pay --plan ${planId}`, `To cancel it: npx sekura@latest pay --plan ${planId} --abandon`] : []),
+      ]
+    }
+    default: return []
+  }
+}
+
+/** A refusal's words for the person, then its commands. The words go
+ *  through the same rewrites as a quote, as a safety net: a server that
+ *  still writes for an agent ("the person", "connector", a tool name) has
+ *  those sentences rewritten or left out. A hint the words already carry is
+ *  not said twice. */
+export function refusalText(e: unknown, repository?: string): string {
+  const said = personText(messageFor(e), repository)
+  if (!(e instanceof ToolError)) return said
+  const fresh = refusalHints(e, repository).filter((h) => {
+    const parts = h.match(/npx sekura@latest [^.]+?(?=\.\s|\.?$)|https?:\/\/\S+/g) ?? []
+    return !parts.length || !parts.every((p) => said.includes(p))
+  })
+  return [said, ...fresh].filter(Boolean).join('\n  ')
 }
 
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
@@ -116,7 +173,10 @@ const PERSON_REWRITES: Rewrite[] = [
   // After the first scan there is no one-time scan (Sudhir, 30 November 2026):
   // the server's refusal names the plan tool, the reader gets the command.
   [/To scan (\S+?), put it on a monthly plan: (.+?)\. Call \w+ with the repository and a schedule\./g,
-    (_m, repo, plans) => `To scan ${repo}, put it on a monthly plan: ${plans}. Start one with: npx sekura@latest plan start ${repo}`],
+    // The command itself is the once_not_sold hint, on a line of its own:
+    // inside the sentence it ran on into "Nothing was started or charged."
+    // (Varsha's 0.5.20 test, 1 December 2026).
+    (_m, repo, plans) => `To scan ${repo}, put it on a monthly plan: ${plans}.`],
   [/this is the account's first scan\./g, 'this is your first scan.'],
   [/in the person's browser/g, 'in your browser'],
   [/the person's name/g, 'your name'],
@@ -125,7 +185,13 @@ const PERSON_REWRITES: Rewrite[] = [
 
 /** One sentence at a time, for the last check: a period that ends a sentence
  *  is followed by a space and a capital; one inside a URL or "e.g." is not. */
-const sentences = (line: string): string[] => line.split(/(?<=[.!?])\s+(?=[A-Z])/)
+const sentences = (line: string): string[] => line.split(SENTENCE_BREAK)
+
+/** A sentence may also open with a tool name, in lower case: "… on this
+ *  account. updateSchedule changes when it runs" was one sentence to the
+ *  split above, and the repository's half was left out with the tool's
+ *  (Varsha's 0.5.20 test, 1 December 2026, bug 13). */
+const SENTENCE_BREAK = new RegExp(`(?<=[.!?])\\s+(?=[A-Z]|(?:${TOOL_NAMES.join('|')})\\b)`)
 
 /** The repository as the person typed it, where the server answered with its
  *  lower-cased canonical name ("varsha311002/navidrome", Varsha's test, F10). */
@@ -300,6 +366,13 @@ const REPORT_REFUSALS: Record<string, (scanId: string, data: Json) => string> = 
   report_expired: (id) => `The report for scan ${id} is no longer kept, so it cannot be downloaded.`,
 }
 
+/** What a watch that ended early says: the scan carries on, and the one
+ *  command that saves its report once it is done. It said only "To look
+ *  again: scan show --watch", and the report that the first-scan watch was
+ *  to save was left behind (Varsha's 0.5.20 test, 1 December 2026, bug 6). */
+export const stoppedWatching = (result: 'skipped' | 'timeout' | 'done', scanId: string): string =>
+  `${result === 'skipped' ? 'Stopped watching' : 'Still running after the wait'}; the scan carries on. When it finishes, this saves the report: npx sekura@latest report ${bareScanId(scanId)}`
+
 export const defaultReportPath = (scanId: string, cwd: string = process.cwd()): string =>
   resolve(cwd, `sekura-report-${scanId.replace(/[^A-Za-z0-9._-]/g, '_')}.html`)
 
@@ -345,20 +418,21 @@ export function sayFindings(f: Findings, shown = f.findings.length): void {
   f.findings.slice(0, shown).forEach((x, i) => {
     say(`    ${i + 1}. [${x.severity}] ${x.title}${x.location ? ` — ${x.location}` : ''}`)
   })
-  if (f.total > shown) say(`    … and ${f.total - shown} more: npx sekura@latest findings ${f.scanId}`)
+  if (f.total > shown) say(`    … and ${f.total - shown} more: npx sekura@latest findings ${bareScanId(f.scanId)}`)
 }
 
 export function sayScan(d: ScanDetail): void {
   const s = d.scan
   const repo = s.target_owner && s.target_repo ? `${s.target_owner}/${s.target_repo}` : 'the repository'
   const count = typeof s.findings_count === 'number' ? `, ${s.findings_count} ${s.findings_count === 1 ? 'finding' : 'findings'}` : ''
-  say(`${s.status === 'failed' ? cross : scanFinished(s.status) ? tick : dot} Scan ${s.id} of ${repo}: ${s.status}${s.status === 'done' ? count : ''}`)
+  say(`${s.status === 'failed' ? cross : scanFinished(s.status) ? tick : dot} Scan ${bareScanId(s.id)} of ${repo}: ${s.status}${s.status === 'done' ? count : ''}`)
   say(`    ${d.link ?? scanLink(s.id)}`)
 }
 
 export type FollowOptions = { watch?: boolean; report?: boolean; output?: string; json?: boolean; timeoutMs?: number; intervalMs?: number }
 
-export async function followScan(key: string, scanId: string, opts: FollowOptions = {}): Promise<void> {
+export async function followScan(key: string, given: string, opts: FollowOptions = {}): Promise<void> {
+  const scanId = bareScanId(given)
   const watching = opts.watch ?? (interactive() && !opts.json)
   if (!watching) {
     say(`${dot} To follow it: npx sekura@latest scan show ${scanId} --watch`)
@@ -372,7 +446,7 @@ export async function followScan(key: string, scanId: string, opts: FollowOption
     onStatus: (status) => { if (!scanFinished(status) && !process.stderr.isTTY) say(`${dot} ${status}`) },
   })
   if (w.result !== 'done') {
-    throw new Exit(EXIT.stoppedWaiting, `${w.result === 'skipped' ? 'Stopped watching' : 'Still running after the wait'}; the scan carries on. To look again: npx sekura@latest scan show ${scanId} --watch`, { scanId, status: w.status })
+    throw new Exit(EXIT.stoppedWaiting, stoppedWatching(w.result, scanId), { scanId, status: w.status })
   }
   if (w.detail) sayScan(w.detail)
   if (w.status !== 'done') throw new Exit(EXIT.error, `The scan ended as ${w.status}, so there is no report.`, { scanId, status: w.status })

@@ -34,6 +34,12 @@ export type Agreed = {
 
 export type Quoted = { kind: 'quoted'; cached: CachedQuote }
 
+/** The server answered with no confirm step: a plan already cancelled, a
+ *  scan already stopped. Its words are shown and nothing is asked. */
+export type Answered = { kind: 'answered'; quote: Quote }
+
+export type Outcome = Agreed | Quoted | Answered
+
 export type QuoteRequest = {
   op: string
   args: Json
@@ -42,7 +48,18 @@ export type QuoteRequest = {
   command?: string
   question?: string
   sayQuote?: (text: string) => void
+  /** What a No leaves as it was: "Nothing was started or charged." unless
+   *  the command cancels something. */
+  nothing?: string
 }
+
+/** True when the answer has a step to confirm. A preview of a plan already
+ *  cancelled carries none (data.alreadyCancelled, no confirmOperation), and
+ *  asking "Cancel the plan?" over it ended, on Yes, in "Cannot destructure
+ *  property 'confirm' of 'args' as it is undefined" (Varsha's 0.5.20 test,
+ *  1 December 2026, bug 15). */
+export const hasConfirmStep = (q: Partial<Quote> | null | undefined): boolean =>
+  !!q && typeof q.confirmOperation === 'string' && !!q.confirmOperation && !!q.confirmArguments && typeof q.confirmArguments === 'object'
 
 const usd = (cents: number): string => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
 
@@ -107,7 +124,7 @@ function cacheQuote(req: QuoteRequest, q: Quote): CachedQuote {
   })
 }
 
-export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> {
+export async function confirmQuote(req: QuoteRequest): Promise<Outcome> {
   const flags = req.flags ?? {}
   const again = req.command ? `${req.command} --quote` : 'the same command with --quote'
   if (flags.confirm) {
@@ -127,6 +144,16 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
   const { data: q } = await req.fetch()
   const amount = amountOf(q)
   const show = req.sayQuote ?? ((text: string) => { say(); for (const l of text.split('\n')) say(`  ${l}`); say() })
+  // No step to confirm: the answer is the whole of it, and there is no
+  // question to ask (bug 15).
+  if (!hasConfirmStep(q)) {
+    if (flags.json) printJson(q)
+    else show(q.text)
+    return { kind: 'answered', quote: q }
+  }
+  // A No to a cancel said "Nothing was started or charged." (Varsha's 0.5.20
+  // test, bug 16): the command names what it leaves as it was.
+  const nothing = req.nothing ?? 'Nothing was started or charged.'
 
   if (flags.quote) {
     const payment = paymentFromFlag(q, flags.card)
@@ -134,7 +161,7 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
     if (flags.json) printJson({ quoteId: cached.quoteId, op: cached.op, confirmOperation: cached.confirmOperation, confirmArguments: cached.confirmArguments, amountCents: cached.amountCents, price: cached.price, expiresAt: cached.expiresAt, text: cached.text })
     else {
       show(q.text)
-      say(`${dot} Quote ${cached.quoteId}, good until ${cached.expiresAt}. Nothing was started or charged.`)
+      say(`${dot} Quote ${cached.quoteId}, good until ${cached.expiresAt}. ${nothing}`)
       say(`  To start exactly this: ${req.command ?? 'the same command'} --confirm ${cached.quoteId}`)
     }
     return { kind: 'quoted', cached }
@@ -155,7 +182,7 @@ export async function confirmQuote(req: QuoteRequest): Promise<Agreed | Quoted> 
 
   const payment = await askPayment(q, flags.card)
   const agreed = await ask(req.question ?? 'Do you agree?', { default: false, short: 'Do you agree?' })
-  if (!agreed) throw new Exit(EXIT.declined, 'Nothing was started or charged.')
+  if (!agreed) throw new Exit(EXIT.declined, nothing)
   return { kind: 'agreed', how: 'asked', confirmOperation: q.confirmOperation, confirmArguments: withPayment(q.confirmArguments, payment), amountCents: amount, quoteId: null, quote: q }
 }
 
@@ -249,7 +276,7 @@ export async function startWithPayment(key: string, op: string, args: Json, opts
   }
   if (opts.quoteId) dropQuote(opts.quoteId)
   const { data } = reply
-  return { kind: 'started', text: reply.text, data, scanId: typeof data.scanId === 'string' ? data.scanId : null, planId: typeof data.planId === 'string' ? data.planId : null }
+  return { kind: 'started', text: reply.text, data, scanId: typeof data.scanId === 'string' ? data.scanId.replace(/^ss-/i, '') : null, planId: typeof data.planId === 'string' ? data.planId : null }
 }
 
 export function exitCodeOfStart(o: StartOutcome): number {
@@ -264,6 +291,13 @@ export const SCAN_TERMINAL = new Set(['done', 'failed', 'cancelled', 'expired'])
 
 export const scanFinished = (status: string | undefined): boolean => !!status && SCAN_TERMINAL.has(status)
 
+/** How long a scan is watched. A typical scan takes 35 to 40 minutes, and a
+ *  long one more than an hour; an hour's watch, and a stray Enter, ended the
+ *  first-scan watch before the scan did, and the report was never saved
+ *  (Varsha's 0.5.20 test, 1 December 2026, bug 6). Two hours covers the
+ *  longest scan seen so far with room to spare. */
+export const SCAN_WATCH_MS = 120 * 60_000
+
 export type ScanWatch = { result: 'done' | 'skipped' | 'timeout'; detail: ScanDetail | null; status: string | null }
 
 export async function watchScan(key: string, scanId: string, opts: WaitOptions & { onStatus?: (status: string, detail: ScanDetail) => void } = {}): Promise<ScanWatch> {
@@ -276,7 +310,7 @@ export async function watchScan(key: string, scanId: string, opts: WaitOptions &
     const status = String(detail.scan?.status ?? '')
     if (status && status !== seen) { seen = status; opts.onStatus?.(status, detail) }
     return scanFinished(status)
-  }, { timeoutMs: opts.timeoutMs ?? 60 * 60_000, intervalMs: opts.intervalMs ?? 5000 })
+  }, { timeoutMs: opts.timeoutMs ?? SCAN_WATCH_MS, intervalMs: opts.intervalMs ?? 5000 })
   return { result, detail: detail as ScanDetail | null, status: seen }
 }
 

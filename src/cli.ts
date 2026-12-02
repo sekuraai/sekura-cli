@@ -87,6 +87,12 @@ try {
     if (e.message) { say(); say(`  ${personText(e.message)}`); say() }
     process.exit(e.code)
   }
-  if (e instanceof SignedOut || e instanceof ToolError) fail(messageFor(e), exitCodeFor(e))
+  // A refusal that no command turned into an Exit is still the person's to
+  // read, with its commands (Varsha's 0.5.20 test, 1 December 2026).
+  if (e instanceof ToolError) {
+    const { refusalText } = await import('./commands/shared.js')
+    fail(refusalText(e), exitCodeFor(e))
+  }
+  if (e instanceof SignedOut) fail(messageFor(e), exitCodeFor(e))
   fail(`${(e as Error).message}\n  If this keeps happening, write to ${SUPPORT}.`)
 }
