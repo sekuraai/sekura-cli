@@ -26,6 +26,13 @@ export class Exit extends Error {
 
 export const SIGN_IN_HINT = 'run npx sekura@latest login'
 
+/** A saved key the server refused, in one plain sentence. The server's own
+ *  reason was put in brackets inside the sentence, and it carries brackets
+ *  and its own "connect Sekura again" too, so the line read "(this connection
+ *  is no longer valid (it may have been revoked …); connect Sekura again);
+ *  sign in again" (Sudhir, 4 December 2026). Each caller adds its next step. */
+export const KEY_GONE = 'Your saved Sekura key no longer works; it may have been revoked under Settings → Agents and API keys.'
+
 const NOT_READY = new Set(['account_not_ready', 'consent_required', 'signature_required', 'no_repositories', 'not_granted', 'github_sign_in_expired', 'email_not_verified'])
 
 export function exitCodeFor(e: unknown): ExitCode {
@@ -40,7 +47,7 @@ export function exitCodeFor(e: unknown): ExitCode {
 }
 
 export function messageFor(e: unknown): string {
-  if (e instanceof SignedOut) return `Your Sekura key no longer works (${e.message}); ${SIGN_IN_HINT}.`
+  if (e instanceof SignedOut) return `${KEY_GONE} To sign in again, ${SIGN_IN_HINT}.`
   if (e instanceof ToolError) return e.link ? `${e.message} ${e.link}` : e.message
   return e instanceof Error ? e.message : String(e)
 }

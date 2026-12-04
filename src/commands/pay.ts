@@ -1,6 +1,7 @@
 import { Command } from 'commander'
 import { readKey } from '../auth.js'
 import { SignedOut, type Plan } from '../api.js'
+import { KEY_GONE } from '../exit.js'
 import { planById, sayCheckout, waitForPayment } from '../flow.js'
 import { openLink } from '../open.js'
 import { checkoutCodeLine, monthlyName, openableLink, scanLink, type PaymentState } from '../payment.js'
@@ -70,7 +71,7 @@ export async function runPay(link: string | undefined, opts: PayOptions = {}): P
   const planId = opts.plan
   let start: Plan | undefined
   try { start = await planById(key, planId) } catch (e) {
-    if (e instanceof SignedOut) { say(`${cross} Your Sekura key no longer works (${e.message}); run npx sekura@latest login.`); return PAY_EXIT.notSignedIn }
+    if (e instanceof SignedOut) { say(`${cross} ${KEY_GONE} To sign in again, run npx sekura@latest login.`); return PAY_EXIT.notSignedIn }
   }
   const { result, state: final, plan: last } = await waitForPayment(key, planId, start, { timeoutMs: minutes(opts.timeout, 9) * 60_000, ...(opts.intervalMs ? { intervalMs: opts.intervalMs } : {}) })
   if (result === 'done' || final.kind === 'paid') {

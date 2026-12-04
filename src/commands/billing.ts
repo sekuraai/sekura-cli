@@ -2,6 +2,7 @@ import { Command } from 'commander'
 import { readKey } from '../auth.js'
 import { openLink } from '../open.js'
 import { cliApi, getBilling, getPlans, isMissingRoute, isToolError, SignedOut, type Billing } from '../api.js'
+import { KEY_GONE } from '../exit.js'
 import { cardLines, cardsFingerprint, openableLink, paymentMethodsLink, planLines } from '../payment.js'
 import { cross, dot, printJson, say, tick, waitFor } from '../ui.js'
 
@@ -57,7 +58,7 @@ export async function runBilling(opts: BillingOptions = {}): Promise<number> {
   if (!key) { say(`${cross} Not signed in here: run npx sekura@latest login first.`); return 4 }
   let before: Billing
   try { before = await getBilling(key) } catch (e) {
-    say(`${cross} ${e instanceof SignedOut ? `Your Sekura key no longer works (${e.message}); run npx sekura@latest login.` : `Sekura could not be asked: ${(e as Error).message}`}`)
+    say(`${cross} ${e instanceof SignedOut ? `${KEY_GONE} To sign in again, run npx sekura@latest login.` : `Sekura could not be asked: ${(e as Error).message}`}`)
     return 1
   }
   if (!opts.open) {
@@ -71,7 +72,7 @@ export async function runBilling(opts: BillingOptions = {}): Promise<number> {
   }
   let page: BillingPage
   try { page = await billingPage(key) } catch (e) {
-    say(`${cross} ${e instanceof SignedOut ? `Your Sekura key no longer works (${e.message}); run npx sekura@latest login.` : `The card page could not be opened: ${(e as Error).message}`}`)
+    say(`${cross} ${e instanceof SignedOut ? `${KEY_GONE} To sign in again, run npx sekura@latest login.` : `The card page could not be opened: ${(e as Error).message}`}`)
     return 1
   }
   const link = page.link

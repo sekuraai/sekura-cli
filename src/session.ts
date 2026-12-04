@@ -3,6 +3,7 @@ import {
   saveKey, saveToolKey, savedCredentials, type KeyKind, type Revoke,
 } from './auth.js'
 import { cliApi, getAccount, isMissingRoute, isToolError, SignedOut, type Account } from './api.js'
+import { KEY_GONE } from './exit.js'
 import { ENDPOINT, HOST } from './catalogue.js'
 import { DEVICE_GRANT, TokenRouteMissing, form, pollForToken, type Poll } from './device.js'
 import { reach, refusal, timed } from './errors.js'
@@ -97,7 +98,7 @@ export async function currentSession(opts: SessionOptions = {}): Promise<Session
     }
     if (fromEnv) { tell(`${cross} SEKURA_API_KEY is not a valid Sekura key (${e.message}); it was not used.`); return null }
     forgetKey()
-    tell(`${dot} Your saved Sekura key no longer works (${e.message}); sign in again.`)
+    tell(`${dot} ${KEY_GONE} Sign in again below.`)
     return null
   }
 }

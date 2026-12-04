@@ -30,7 +30,9 @@ test('an error maps to its exit code: signed out 4, account not ready 5, payment
 
 test('a refusal is said with its link, a signed-out key with what to run', () => {
   assert.equal(messageFor(new ToolError({ op: 'quoteScan', code: 'no_repositories', message: 'Install the App.', link: 'https://github.com/apps/sekura' })), 'Install the App. https://github.com/apps/sekura')
-  assert.match(messageFor(new SignedOut('revoked')), /no longer works \(revoked\); run npx sekura@latest login\./)
+  const gone = messageFor(new SignedOut('this connection is no longer valid (it may have been revoked under Settings → Agents and API keys); connect Sekura again'))
+  assert.equal(gone, 'Your saved Sekura key no longer works; it may have been revoked under Settings → Agents and API keys. To sign in again, run npx sekura@latest login.')
+  assert.ok(!/\(.*\(/.test(gone), 'no brackets inside brackets')
   const exit = toExit(new ToolError({ op: 'startScan', code: 'payment_required', message: 'Pay first.', data: { checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_1', planId: 'plan_1' } }))
   assert.equal(exit.code, 7)
   assert.equal(exit.data.checkoutUrl, 'https://checkout.stripe.com/c/pay/cs_1')
