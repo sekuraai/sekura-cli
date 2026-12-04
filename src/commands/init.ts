@@ -22,7 +22,7 @@ import { currentSession, signInFresh, toolKeyFor, toolKeyName, type Session } fr
 import { ensureRepository, ensureTerms, type TermsStep } from '../steps.js'
 import { getTerms } from '../terms.js'
 import { runScan } from './scan.js'
-import { personText } from './shared.js'
+import { freeCodeLine, personText } from './shared.js'
 import { select, checkbox, ask, banner, c, cross, dot, say, step, tick, warn, type Wait } from '../ui.js'
 
 export type InitOptions = {
@@ -138,10 +138,21 @@ async function firstScan(repo: string, opts: InitOptions, cwd: string, key: stri
     }
     return undefined
   }
-  const go = await ask(`See the quote for your first scan of ${repo}?`, { default: true, short: 'See the quote?' })
+  // The code sentence comes first and the question names Stripe (Sudhir, 4
+  // December 2026): "See the quote?" asked before the person knew the scan
+  // was free, and the code was said only after the authorization. The quote
+  // is fetched once, here; a refusal is left to runScan, which explains it.
+  let quote: Awaited<ReturnType<typeof sekura.quoteScan>> | undefined
+  try { quote = await sekura.quoteScan(key, { repository: repo }) } catch { quote = undefined }
+  const free = quote ? freeCodeLine(quote.data.text, repo) : null
+  if (free) say(`  ${free}`)
+  const go = await ask(
+    free ? `Wanna go to Stripe to complete the checkout process to start the first scan of ${repo}?` : `See the quote for your first scan of ${repo}?`,
+    { default: true, short: free ? 'Go to Stripe?' : 'See the quote?' },
+  )
   if (!go) { say(`  No scan started. When you are ready: npx sekura@latest scan ${repo}`); return undefined }
   try {
-    await runScan(repo, { browser: opts.browser, cwd })
+    await runScan(repo, { browser: opts.browser, cwd, ...(quote ? { fetched: quote } : {}), freeShown: !!free })
     return undefined
   } catch (e) {
     if ((e as Error)?.name === 'ExitPromptError') throw e

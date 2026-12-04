@@ -5,7 +5,13 @@ import { EXIT, Exit } from '../exit.js'
 import { dot, printJson, say } from '../ui.js'
 import { afterStart, merged, ready, stoppedWatching, resolveRepository, sayFindings, sayScan, sayText, withQuoteOptions, withoutConfirm, type QuoteOptions } from './shared.js'
 
-export type ScanOptions = QuoteOptions & { watch?: boolean; report?: boolean; output?: string; cwd?: string; intervalMs?: number; timeoutMs?: number }
+export type ScanOptions = QuoteOptions & {
+  watch?: boolean; report?: boolean; output?: string; cwd?: string; intervalMs?: number; timeoutMs?: number
+  /** The quote the first-scan step already fetched, so it is not fetched twice. */
+  fetched?: Awaited<ReturnType<typeof tools.quoteScan>>
+  /** The first-scan step printed the code sentence above its question. */
+  freeShown?: boolean
+}
 
 export async function runScan(repo: string | undefined, opts: ScanOptions = {}): Promise<void> {
   const key = requireKey()
@@ -15,11 +21,11 @@ export async function runScan(repo: string | undefined, opts: ScanOptions = {}):
     const agreed = await confirmQuote({
       op: 'quoteScan',
       args,
-      fetch: () => tools.quoteScan(key, args),
+      fetch: () => opts.fetched ? Promise.resolve(opts.fetched) : tools.quoteScan(key, args),
       flags: opts,
       command: `npx sekura@latest scan ${repository}`,
       question: `Do you agree, and start the scan of ${repository}?`,
-      sayQuote: (text) => sayText(text, repository),
+      sayQuote: (text) => sayText(text, repository, { freeShown: opts.freeShown }),
     })
     if (agreed.kind !== 'agreed') return
     const outcome = await startWithPayment(key, agreed.confirmOperation, agreed.confirmArguments, { quoteId: agreed.quoteId, browser: opts.browser })

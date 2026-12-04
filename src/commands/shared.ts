@@ -258,7 +258,7 @@ export function personText(text: string, repo?: string): string {
  * text the person agrees to is the text that was hashed. Anything this does
  * not recognise is printed as it came.
  */
-export function quoteLines(text: string, repo?: string): string[] {
+export function quoteLines(text: string, repo?: string, opts: { freeShown?: boolean } = {}): string[] {
   const out: string[] = []
   let version: string | null = null
   let inAuth = false
@@ -300,6 +300,9 @@ export function quoteLines(text: string, repo?: string): string[] {
     // where it came, it split the table in two, and the second half lost the
     // first half's alignment (Varsha's test v5, 30 November 2026, F6). It
     // follows the table instead.
+    // Already said above the question in the first-scan step (Sudhir, 4
+    // December 2026), so not said twice.
+    if (opts.freeShown && /^Free with the code /.test(line)) continue
     if (facts.length && /^Free with the code /.test(line)) { held.push(line); continue }
     const nothing = /^(.*?)\s*(Nothing has been (?:started|changed|cancelled)(?: or charged)?(?: yet)?\.)$/.exec(line)
     if (nothing && nothing[1]) { flushFacts(); out.push(nothing[1], c.dim(nothing[2])); continue }
@@ -313,9 +316,9 @@ export function quoteLines(text: string, repo?: string): string[] {
   return out
 }
 
-export function sayText(text: string, repo?: string): void {
+export function sayText(text: string, repo?: string, opts: { freeShown?: boolean } = {}): void {
   say()
-  for (const l of quoteLines(text, repo)) say(l ? `  ${l}` : '')
+  for (const l of quoteLines(text, repo, opts)) say(l ? `  ${l}` : '')
   say()
 }
 
@@ -487,4 +490,9 @@ export async function afterStart(key: string, o: StartOutcome, opts: FollowOptio
     if (abandoned === 'paid') { say(`${dot} The scan starts within a few minutes: npx sekura@latest scans`); return }
   }
   throw new Exit(exitCodeOfStart(o) as typeof EXIT.stoppedWaiting, `No payment yet. The Checkout link stays valid for 24 hours, and the scan starts as soon as it is paid:\n    ${o.checkoutUrl}${o.planId ? `\n  To wait for it again: npx sekura@latest pay --plan ${o.planId}` : ''}`, { planId: o.planId, checkoutUrl: o.checkoutUrl })
+}
+
+/** The quote's "Free with the code …" sentence, as the person reads it. */
+export function freeCodeLine(text: string, repo?: string): string | null {
+  return personText(text, repo).split('\n').map((l) => l.trim()).find((l) => /^Free with the code /.test(l)) ?? null
 }

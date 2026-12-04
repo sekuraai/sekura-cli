@@ -32,6 +32,23 @@ test('the promotion-code line follows the quote table instead of splitting it', 
   assert.ok(code > out.findIndex((l) => l.startsWith('Payment')), 'after the table')
 })
 
+test('first scan: the code sentence is found for the step above the question, and not repeated in the quote', async () => {
+  const { quoteLines, freeCodeLine } = await import('../dist/commands/shared.js')
+  const text = [
+    'Before Sekura scans o/r: read the authorization below. Nothing has been started or charged.',
+    '',
+    'Repository: o/r',
+    'Price: $10 (one-time scan).',
+    'Free with the code NPMSCAN: this is your first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.',
+    'Payment: a Stripe Checkout page',
+  ].join('\n')
+  assert.match(freeCodeLine(text, 'o/r'), /^Free with the code NPMSCAN: /)
+  const out = quoteLines(text, 'o/r', { freeShown: true }).map(plain)
+  assert.ok(!out.some((l) => l.startsWith('Free with the code')), out.join('\n'))
+  assert.equal(out.filter((l) => /^(Repository|Price|Payment) +\S/.test(l)).length, 3)
+  assert.equal(freeCodeLine('Repository: o/r\nPrice: $25'), null)
+})
+
 test('many tools: the question stays short and the names go above it', async () => {
   const { summaryParts } = await import('../dist/commands/init.js')
   const names = ['Claude Code', 'Cursor', 'Antigravity', 'Codex', 'Windsurf']

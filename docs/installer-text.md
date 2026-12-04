@@ -1,4 +1,4 @@
-# Installer text, 0.5.21 (for editing)
+# Installer text, 0.5.22 (for editing)
 
 Everything a first-time person reads when they run
 `npx sekura@latest`, in the order they see it. Edit the wording in place; leave
@@ -168,8 +168,11 @@ Opened github.com in your browser.
 ## 8. First scan
 
 ```
-? See the quote for your first scan of {findsekura/DVWA}? (y/n)
+  Free with the code NPMSCAN: this is your first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.
+? Wanna go to Stripe to complete the checkout process to start the first scan of {findsekura/DVWA}? (Y/n)
 ```
+
+*(the code sentence comes from the quote, fetched before the question; when the quote has none, the question stays "See the quote for your first scan of {repo}?")*
 
 **(server)** the quote, as the installer lays it out (labels and "Nothing has been started or charged." and the version dim; headings bold):
 ```
@@ -178,7 +181,6 @@ Nothing has been started or charged.
 
 Repository   {findsekura/DVWA}
 Price        $10 (one-time scan)
-Free with the code NPMSCAN: this is your first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.
 Payment      {Visa •••• •••• •••• 4242 (default) or a Stripe Checkout page}   (paid scans only)
 
 Authorization to test
