@@ -145,7 +145,8 @@ async function firstScan(repo: string, opts: InitOptions, cwd: string, key: stri
   let quote: Awaited<ReturnType<typeof sekura.quoteScan>> | undefined
   try { quote = await sekura.quoteScan(key, { repository: repo }) } catch { quote = undefined }
   const free = quote ? freeCodeLine(quote.data.text, repo) : null
-  if (free) say(`  ${free}`)
+  // A blank line between the sentence and the question, easier to read (Sudhir, 4 December 2026).
+  if (free) { say(`  ${free}`); say() }
   const go = await ask(
     free ? `Wanna go to Stripe to complete the checkout process to start the first scan of ${repo}?` : `See the quote for your first scan of ${repo}?`,
     { default: true, short: free ? 'Go to Stripe?' : 'See the quote?' },

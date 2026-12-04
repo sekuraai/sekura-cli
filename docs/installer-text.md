@@ -1,4 +1,4 @@
-# Installer text, 0.5.22 (for editing)
+# Installer text, 0.5.23 (for editing)
 
 Everything a first-time person reads when they run
 `npx sekura@latest`, in the order they see it. Edit the wording in place; leave
@@ -169,6 +169,7 @@ Opened github.com in your browser.
 
 ```
   Free with the code NPMSCAN: this is your first scan. Enter the code on the Stripe page that opens and the $10 becomes $0; without it the scan costs $10.
+
 ? Wanna go to Stripe to complete the checkout process to start the first scan of {findsekura/DVWA}? (Y/n)
 ```
 
