@@ -5,6 +5,7 @@
 // remove, and a wait that read a lost sign-in as "No payment yet". Run after
 // `npm run build`.
 
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs'
@@ -141,7 +142,7 @@ test('pay --plan run after the payment landed reports the scan already running, 
 test('--card with --confirm is refused, not silently ignored: the payment is part of the quote', async () => {
   const { spawnSync } = await import('node:child_process')
   const home = mkdtempSync(join(tmpdir(), 'sekura-card-'))
-  const r = spawnSync('node', [new URL('../dist/cli.js', import.meta.url).pathname, '--endpoint', 'http://127.0.0.1:9', 'plan', 'start', 'o/r', '--confirm', 'q_x', '--card', 'default'], { env: { ...process.env, HOME: home, SEKURA_HOME: home, SEKURA_API_KEY: 'sek_test_x' }, encoding: 'utf8' })
+  const r = spawnSync('node', [fileURLToPath(new URL('../dist/cli.js', import.meta.url)), '--endpoint', 'http://127.0.0.1:9', 'plan', 'start', 'o/r', '--confirm', 'q_x', '--card', 'default'], { env: { ...process.env, HOME: home, SEKURA_HOME: home, SEKURA_API_KEY: 'sek_test_x' }, encoding: 'utf8' })
   assert.notEqual(r.status, 0)
   assert.match(`${r.stdout}${r.stderr}`, /--card goes with --quote/)
 })
